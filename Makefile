@@ -1,5 +1,5 @@
 # The documentation site (docs/, Astro + Starlight).
-# Notebook tool: starlight-notebooks, from @max-models/starlight-theme (docs/node_modules).
+# Notebook tool: starlight-notebooks, from @max-models/maxpages (docs/node_modules).
 PYTHON ?= .venv/bin/python
 NOTEBOOKS = cd docs && $(DOCS_ENV) npx starlight-notebooks
 DOCS_ENV = DOCS_PYTHON=$(shell $(PYTHON) -c "import sys; print(sys.executable)")

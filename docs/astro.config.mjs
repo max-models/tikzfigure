@@ -1,8 +1,8 @@
 // @ts-check
-// The shared max-models docs setup (@max-models/starlight-theme): served at
+// The shared max-models docs setup (@max-models/maxpages): served at
 // https://max-models.github.io/tikzfigure/, with math, the API reference and a link check.
 // The tutorial pages are converted from the notebooks in tutorials/ by starlight-notebooks.
-import { defineDocs } from '@max-models/starlight-theme';
+import { defineDocs } from '@max-models/maxpages';
 
 export default defineDocs({
 	repo: 'tikzfigure',

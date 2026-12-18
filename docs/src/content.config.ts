@@ -1,1 +1,1 @@
-export { collections } from '@max-models/starlight-theme/content';
+export { collections } from '@max-models/maxpages/content';
