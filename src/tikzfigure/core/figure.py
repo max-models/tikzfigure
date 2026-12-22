@@ -593,7 +593,7 @@ class TikzFigure(
             fig.add_coordinate("origin", (0, 0))
             fig.draw(["origin", "A"])
 
-            # Midpoint using calc (add "calc" to extra_packages)
+            # Midpoint using calc (the library is loaded by itself)
             fig.add_coordinate("mid", at="$(A)!0.5!(B)$")
             fig.draw(["A", "mid", "B"])
 
@@ -1761,6 +1761,9 @@ class TikzFigure(
 
     def add_package(self, package: str) -> None:
         """Add a LaTeX package to the standalone preamble.
+
+        pgfplots and the TikZ libraries it brings are loaded when the figure uses
+        them. With a package that may rely on them, they are always loaded.
 
         Examples:
             >>> fig = TikzFigure()

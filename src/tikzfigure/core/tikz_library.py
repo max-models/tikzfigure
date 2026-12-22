@@ -67,7 +67,7 @@ class TikzLibrary:
 
 
 class ArrowsMetaLibrary(TikzLibrary):
-    """The ``arrows.meta`` library, always loaded for standalone compilation."""
+    """The ``arrows.meta`` library, loaded for every figure with an arrow."""
 
     name = "arrows.meta"
 
