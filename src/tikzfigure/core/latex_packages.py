@@ -30,7 +30,7 @@ _INDEPENDENT_PACKAGES = frozenset(
 )
 
 _PGFPLOTS = re.compile(
-    r"pgfplots|\\addplot|\\nextgroupplot|groupplot|colormap|axis\s+cs"
+    r"pgfplots|\\addplot|groupplot|colormap|axis\s+cs"
     r"|\\(?:begin\s*\{)?\w*(?:axis|smithchart)\b"
 )
 

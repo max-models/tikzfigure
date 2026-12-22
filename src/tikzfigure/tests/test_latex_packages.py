@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from tikzfigure import TikzFigure
+from tikzfigure.core.latex_packages import find_requirements
 from tikzfigure.parser import parse_tikz
 
 needs_pdflatex = pytest.mark.skipif(
@@ -82,6 +83,14 @@ WITHOUT_PGFPLOTS = {
     "bar": (_raw(r"\draw[|-|] (0,0) -- (1,1);"), {"arrows.meta"}),
     "raw tip": (_raw(r"\draw[-Stealth] (0,0) -- (1,1);"), {"arrows.meta"}),
     "alias": (_raw(r"\draw[-Parenthesis] (0,0) -- (1,1);"), {"arrows.meta"}),
+    "tip command": (
+        _raw(r"\pgfsetarrowsend{to}\draw (0,0) -- (1,1);"),
+        {"arrows.meta"},
+    ),
+    "new tip": (
+        _raw(r"\tikzset{my/.tip={stealth}}\draw[-my] (0,0) -- (1,1);"),
+        {"arrows.meta"},
+    ),
     "tip options": (
         _raw(r"\draw[-{stealth[length=5mm]}] (0,0) -- (1,1);"),
         {"arrows.meta"},
@@ -161,6 +170,23 @@ def test_pgfplots_is_loaded_once(name):
     assert preamble.count("\\usepackage{pgfplots}") == 1
     assert "\\pgfplotsset{compat=newest}\n\\usepgfplotslibrary{groupplots}" in preamble
     assert "arrows.meta" in _libraries(WITH_PGFPLOTS[name])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        r"\addplot {x};",
+        r"\nextgroupplot",
+        r"\begin{polaraxis}",
+        r"\begin{smithchart}",
+        r"\axis",
+        "colormap name=viridis",
+        "(axis cs:1,2)",
+        r"\usepackage[option]{mystyle}",
+    ],
+)
+def test_source_that_needs_pgfplots(source):
+    assert find_requirements(source).pgfplots
 
 
 def test_the_setup_comes_after_pgfplots():
