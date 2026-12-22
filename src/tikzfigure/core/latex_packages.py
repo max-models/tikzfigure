@@ -75,7 +75,7 @@ _LIBRARIES = {
     "decorations.pathmorphing": re.compile("decorat"),
     "decorations.pathreplacing": re.compile("decorat"),
     "plotmarks": re.compile("mark"),
-    "fpu": re.compile("fpu|pgfmathfloat|pgfmathlog"),
+    "fpu": re.compile("fpu|pgfmathfloat"),
 }
 
 

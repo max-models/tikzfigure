@@ -279,6 +279,12 @@ def test_source_with_an_arrow(source):
     assert find_requirements(source).libraries == ["arrows.meta"]
 
 
+def test_arrow_in_the_source_and_in_a_library():
+    assert find_requirements("[->]", libraries=["automata"]).libraries == [
+        "arrows.meta"
+    ]
+
+
 def test_the_setup_comes_after_pgfplots():
     preamble = _preamble(WITH_PGFPLOTS["setup"])
     assert preamble.index("compat=newest") < preamble.index("width=5cm")
