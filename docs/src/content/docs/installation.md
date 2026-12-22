@@ -28,7 +28,7 @@ pip install -e ".[dev]"
 
 | Extra              | Contents                            |
 | ------------------ | ----------------------------------- |
-| `tikzfigure[vis]`  | `matplotlib`, `jupyterlab`          |
+| `tikzfigure[vis]`  | `matplotlib`, `jupyterlab`, `pymupdf`, `requests` |
 | `tikzfigure[docs]` | Documentation build dependencies    |
 | `tikzfigure[test]` | `pytest`, `coverage`                |
 | `tikzfigure[dev]`  | All of the above plus linting tools |

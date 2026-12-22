@@ -21,6 +21,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -319,9 +320,24 @@ def test_compile_pdf_produces_a_pdf(tmp_path):
 @needs_pdflatex
 def test_savefig_png(tmp_path):
     """savefig() rasterizes through a real compile."""
-    pytest.importorskip("fitz")
+    pytest.importorskip("pymupdf")
     output = tmp_path / "figure.png"
-    _shapes().savefig(output, dpi=50)
+    # a fresh interpreter: PyMuPDF warns when it is imported, only once
+    code = (
+        "import sys; from tikzfigure import TikzFigure; fig = TikzFigure(); "
+        "fig.circle((0, 0), 1.0, fill='red!30'); fig.savefig(sys.argv[1], dpi=50)"
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            *("-W", "error::DeprecationWarning"),
+            *("-W", "error::FutureWarning"),
+            *("-c", code, str(output)),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
 
     assert output.exists()
     assert output.read_bytes().startswith(b"\x89PNG")
