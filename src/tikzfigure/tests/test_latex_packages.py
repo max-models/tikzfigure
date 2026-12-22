@@ -20,6 +20,12 @@ def _raw(code: str, **kwargs) -> TikzFigure:
     return fig
 
 
+def _with_library(code: str, library: str) -> TikzFigure:
+    fig = _raw(code)
+    fig.usetikzlibrary(library)
+    return fig
+
+
 def _nodes_and_lines() -> TikzFigure:
     fig = TikzFigure()
     a = fig.node(-1, 0, content="A", fill="red!40!black")
@@ -110,6 +116,18 @@ WITHOUT_PGFPLOTS = {
     "calc": (_raw(r"\draw (0,0) -- ($(1,1)+(1,0)$);"), {"calc"}),
     "calc coordinate": (_midpoint(), {"calc"}),
     "calc shift": (_raw(r"\draw (0,0) -- ([xshift=1cm]$(1,1)+(1,0)$);"), {"calc"}),
+    "calc in braces": (
+        _raw(r"\draw (0,1) -- (0,1 |- {$(1,1)+(1,0)$});"),
+        {"arrows.meta", "calc"},
+    ),
+    "calc after nested options": (
+        _raw(r"\draw (0,0) -- ([label={[red]above:a}]$(1,1)+(1,0)$);"),
+        {"calc"},
+    ),
+    "calc after a comment": (
+        _raw("\\draw (0,0) -- (%\n$(1,1)+(1,0)$);"),
+        {"calc"},
+    ),
     "let": (
         _raw(r"\draw let \p1 = (1,2) in (0,0) -- (\x1,\y1);"),
         {"calc"},
@@ -129,6 +147,40 @@ WITHOUT_PGFPLOTS = {
     "fpu": (
         _raw(r"\pgfkeys{/pgf/fpu=true}\pgfkeys{/pgf/fpu=false}\draw (0,0) -- (1,1);"),
         {"fpu"},
+    ),
+    "fpu macro": (
+        _raw(
+            r"\pgfmathfloatparsenumber{12}\edef\A{\pgfmathresult}"
+            r"\pgfmathfloatadd{\A}{\A}"
+        ),
+        {"fpu"},
+    ),
+    # arrows that TikZ and its libraries draw by themselves
+    "loop": (
+        _raw(r"\node (a) {A}; \draw (a) to[loop above] (a);"),
+        {"arrows.meta"},
+    ),
+    "automata": (
+        _with_library(r"\node[state,initial] {q};", "automata"),
+        {"arrows.meta", "automata"},
+    ),
+    "petri": (
+        _with_library(
+            r"\node[place] (p) {}; \node[transition] at (2,0) {} edge [pre] (p);",
+            "petri",
+        ),
+        {"arrows.meta", "petri"},
+    ),
+    "library in the setup": (
+        _raw(
+            r"\node[state,initial] {q};",
+            document_setup=r"\usetikzlibrary{automata}",
+        ),
+        {"arrows.meta"},
+    ),
+    "library without arrows": (
+        _with_library(r"\node[diamond, draw] {A};", "shapes.geometric"),
+        {"shapes.geometric"},
     ),
     "known package": (_package("amsmath"), set()),
 }
@@ -153,7 +205,8 @@ WITH_PGFPLOTS = {
         r"\draw (0,0) -- (1,1);",
         document_setup=r"\usepackage[leqno]{amsmath}\usepackage{bm,tikz-cd}",
     ),
-    "input": _raw(r"\draw (0,0) -- (1,1);", document_setup=r"\input{ifpdf.sty}"),
+    "raw input": _raw(r"\input{null.tex}"),
+    "input": _raw(r"\draw (0,0) -- (1,1);", document_setup=r"\input{null.tex}"),
 }
 
 
@@ -183,10 +236,53 @@ def test_pgfplots_is_loaded_once(name):
         "colormap name=viridis",
         "(axis cs:1,2)",
         r"\usepackage[option]{mystyle}",
+        r"\RequirePackage{mystyle}",
+        r"\RequirePackageWithOptions{mystyle}",
+        r"\usepackage[a={[b]}]{mystyle}",
+        "\\usepackage%\n{mystyle}",
+        r"\usetikzlibrary{calc, mylib}",
+        r"\usetikzlibrary[mylib]",
+        r"\usepgflibrary{mylib}",
+        r"\include{file}",
+        r"\import{folder}{file}",
+        r"\subimport{folder}{file}",
+        r"\InputIfFileExists{file}{}{}",
+        r"\@input{file}",
+        r"\csname draw\endcsname",
+        r"\makeatletter",
     ],
 )
 def test_source_that_needs_pgfplots(source):
     assert find_requirements(source).pgfplots
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        r"\includegraphics{a.png}",
+        r"\usepackage[leqno]{amsmath, bm}",
+        r"\usetikzlibrary{calc, positioning}",
+        "",
+    ],
+)
+def test_source_that_needs_only_tikz(source):
+    assert find_requirements(source) == (False, [])
+
+
+@pytest.mark.parametrize("library", ["mylib", "mylib, calc"])
+def test_unknown_library_loads_everything(library):
+    assert find_requirements("", libraries=[library]).pgfplots
+
+
+@pytest.mark.parametrize("source", ["[|-to]", "[to-|]", "[-to, x/.tip=to]"])
+def test_source_with_an_arrow(source):
+    assert find_requirements(source).libraries == ["arrows.meta"]
+
+
+def test_arrow_in_the_source_and_in_a_library():
+    assert find_requirements("[->]", libraries=["automata"]).libraries == [
+        "arrows.meta"
+    ]
 
 
 def test_the_setup_comes_after_pgfplots():

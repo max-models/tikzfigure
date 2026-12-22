@@ -320,7 +320,7 @@ class FigureRenderMixin:
 
         packages = self._extra_packages or []
         source = "\n".join([tikz_code, self.document_setup or ""])
-        requirements = find_requirements(source, packages)
+        requirements = find_requirements(source, packages, self._tikz_libraries)
 
         latex_document = (
             "\\documentclass[border=10pt]{standalone}\n"
