@@ -762,13 +762,20 @@ def test_show_backends_and_errors(monkeypatch, capsys):
     monkeypatch.setattr(platform, "system", lambda: "Other")
     fig._show_system(dpi=72, verbose=False)
 
-    def raise_savefig(*args, **kwargs):
+    def fail(*args, **kwargs):
         raise RuntimeError("fail")
 
-    monkeypatch.setattr(fig, "savefig", raise_savefig)
+    # the figure is saved, but no viewer opens it
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(subprocess, "run", fail)
     fig._show_system(dpi=72, verbose=False)
     captured = capsys.readouterr()
     assert "Could not open figure automatically" in captured.out
+
+    # no figure to open: the error is not hidden
+    monkeypatch.setattr(fig, "savefig", fail)
+    with pytest.raises(RuntimeError, match="fail"):
+        fig._show_system(dpi=72, verbose=False)
 
     fake_pil = ModuleType("PIL")
     fake_pil.__path__ = []

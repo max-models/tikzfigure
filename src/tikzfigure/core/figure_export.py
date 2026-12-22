@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -19,6 +20,26 @@ _WEB_COMPILATION_HINT = (
     "    fig.savefig('figure.pdf', use_web_compilation=True)\n"
     "or set TIKZFIGURE_USE_WEB_COMPILATION=1 to enable it for the whole process."
 )
+
+
+def _latex_errors(output: str, max_errors: int = 3, max_lines: int = 12) -> str:
+    """The first errors in the output of pdflatex.
+
+    Each one goes from its ``!`` line to the source line it names (``l.<number>``
+    and the line after it), or to the next error. The first error can be a mere
+    consequence, e.g. of a missing brace, so more than one is returned.
+    """
+    lines = output.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("!")]
+    errors = []
+    for start, end in zip(starts, starts[1:] + [len(lines)]):
+        block = lines[start : min(end, start + max_lines)]
+        for index, line in enumerate(block):
+            if re.match(r"l\.\d+", line):
+                block = block[: index + 2]
+                break
+        errors.append("\n".join(block).rstrip())
+    return "\n\n".join(errors[:max_errors])
 
 
 class FigureExportMixin:
@@ -131,6 +152,8 @@ class FigureExportMixin:
                     check=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
+                    # TeX wraps its messages at 79 characters, also inside names
+                    env={**os.environ, "max_print_line": "1000"},
                 )
             except FileNotFoundError as e:
                 raise RuntimeError(
@@ -139,13 +162,10 @@ class FigureExportMixin:
                 ) from e
             except subprocess.CalledProcessError as e:
                 details = e.stderr.decode() if e.stderr else str(e)
-                # pdflatex reports errors on stdout: show the first one
+                # pdflatex reports errors on stdout
                 output = e.stdout.decode(errors="replace") if e.stdout else ""
-                error_lines = output.splitlines()
-                for index, line in enumerate(error_lines):
-                    if line.startswith("!"):
-                        details += "\n\n" + "\n".join(error_lines[index : index + 8])
-                        break
+                if errors := _latex_errors(output):
+                    details += f"\n\n{errors}"
                 raise RuntimeError(
                     "pdflatex failed to compile the figure:\n\n"
                     f"{details}\n\n"
@@ -282,18 +302,22 @@ class FigureExportMixin:
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
             temp_path = tmp.name
 
+        savefig_kwargs: dict[str, Any] = {
+            "filename": temp_path,
+            "dpi": dpi,
+            "transparent": transparent,
+            "verbose": verbose,
+            "use_web_compilation": use_web_compilation,
+        }
+        if output_unit is not None:
+            savefig_kwargs["output_unit"] = output_unit
         try:
-            savefig_kwargs: dict[str, Any] = {
-                "filename": temp_path,
-                "dpi": dpi,
-                "transparent": transparent,
-                "verbose": verbose,
-                "use_web_compilation": use_web_compilation,
-            }
-            if output_unit is not None:
-                savefig_kwargs["output_unit"] = output_unit
             self.savefig(**savefig_kwargs)
+        except Exception:
+            Path(temp_path).unlink(missing_ok=True)
+            raise
 
+        try:
             import platform
 
             system = platform.system()
