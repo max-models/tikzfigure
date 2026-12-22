@@ -1,5 +1,7 @@
 from typing import Any
 
+from tikzfigure.core.object_repr import object_repr
+
 
 class TikzWrapper:
     """A lightweight wrapper around a raw TikZ string with node-like metadata.
@@ -39,6 +41,10 @@ class TikzWrapper:
         self.content: str = content
         self.layer: int = layer
         self.options: dict[str, Any] = kwargs
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Return the raw TikZ string for this wrapper.

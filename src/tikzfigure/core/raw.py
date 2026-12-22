@@ -1,5 +1,7 @@
 from typing import Any
 
+from tikzfigure.core.object_repr import object_repr
+
 
 class RawTikz:
     """A verbatim TikZ code block inserted directly into the figure output.
@@ -56,6 +58,10 @@ class RawTikz:
             invalid = ", ".join(sorted(overrides))
             raise TypeError(f"RawTikz.copy() got unexpected override(s): {invalid}")
         return clone
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RawTikz):

@@ -259,7 +259,7 @@ class TikzPlot(TikzObject):
         x: Any,
         y: Any | None = None,
         *,
-        variable: str = "x",
+        variable: str = r"\x",
         domain: tuple[Any, Any] | str | None = None,
         samples: int | None = None,
         smooth: bool = False,
@@ -435,6 +435,21 @@ class Plot3D(TikzPath):
             options=options,
             **kwargs,
         )
+
+    @property
+    def x(self) -> list[Any]:
+        """List of x-coordinate values."""
+        return [node.x for node in self.nodes]
+
+    @property
+    def y(self) -> list[Any]:
+        """List of y-coordinate values."""
+        return [node.y for node in self.nodes]
+
+    @property
+    def z(self) -> list[Any]:
+        """List of z-coordinate values."""
+        return [node.z for node in self.nodes]
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Generate the ``\\addplot3`` command for this 3-D plot.

@@ -1,6 +1,7 @@
 import inspect
 from typing import Any
 
+from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.options import OptionInput, OptionValue, normalize_options
 
@@ -271,6 +272,10 @@ class TikzObject:
             )
 
         return restored
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, TikzObject):

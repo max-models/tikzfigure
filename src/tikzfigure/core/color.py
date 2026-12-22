@@ -1,6 +1,7 @@
 from typing import Any
 
 from tikzfigure.colors import ColorInput
+from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 
 
@@ -67,6 +68,10 @@ class Color:
             invalid = ", ".join(sorted(overrides))
             raise TypeError(f"Color.copy() got unexpected override(s): {invalid}")
         return clone
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Color):
