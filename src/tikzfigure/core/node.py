@@ -435,9 +435,6 @@ class Node(TikzObject):
                     f"{direction}() needs a node with a label, or one in a figure."
                 )
             self._place.figure._assign_auto_node_label(self)
-        if self._place.figure is not None:
-            # a label such as "node0" given in a scope is not counted yet
-            self._place.figure._sync_node_counter_from_label(self.label)
         return self._place.add_node(**{direction: self.label}, **kwargs)
 
     def right_of(self, **kwargs: Any) -> "Node":

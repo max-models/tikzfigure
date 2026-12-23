@@ -61,6 +61,8 @@ class ItemContainer:
         assert isinstance(self._items, list)
         self._items.append(item)
         set_place(item, Place(self._figure, self))  # type: ignore[arg-type]
+        if self._figure is not None:
+            self._figure._learn_labels([item])
 
     def _set_places(self) -> None:
         for item in self._items:
