@@ -17,6 +17,7 @@ from tikzfigure.core.tikz_library import ArrowsMetaLibrary
 _UNKNOWN_CODE = re.compile(
     r"\\(?:@*(?:input|include)|import|subimport|InputIfFileExists|csname|makeatletter)"
     r"(?![A-Za-z])"
+    r"(?! pgf@(?:save|insert|restore)layers\\endcsname)"  # written here, for spies
 )
 #: The commands that load packages or libraries, and their simple form. What does
 #: not have it (nested brackets, a comment in between) is not read, but unknown.

@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +13,14 @@ from tikzfigure.core.serialization import plain_value
 if TYPE_CHECKING:
     from tikzfigure.core.axis import Axis2D
     from tikzfigure.core.figure import TikzFigure
+
+
+#: Code that draws a picture inside the picture: an axis is one, and so is the copy
+#: that a spy makes.
+_INNER_PICTURE = re.compile(
+    r"\\(?:tikz|spy)(?![A-Za-z])"
+    r"|\\begin\s*\{(?:tikzpicture|pgfpicture|\w*axis|groupplot|smithchart)\}"
+)
 
 
 class Tikzlayer:
@@ -95,11 +104,13 @@ class Tikzlayer:
         if use_layers:
             tikz_script += f"\n% Layer {self.label}\n"
             tikz_script += f"\\begin{{pgfonlayer}}{{{self.label}}}\n"
-        for item in self.items:
-            tikz_script += item.to_tikz(output_unit)
-        if use_layers and axes:
-            # an axis is a picture of its own, drawn on its main layer
-            tikz_script += "\\pgfsetlayers{main}\n"
+        items = "".join(item.to_tikz(output_unit) for item in self.items)
+        # a picture inside this one, such as an axis, is drawn on its main layer
+        only_main = "\\pgfsetlayers{main}\n" if use_layers else ""
+        if _INNER_PICTURE.search(items):
+            tikz_script += only_main + items
+        else:
+            tikz_script += items + (only_main if axes else "")
         for axis in axes:
             tikz_script += axis.to_tikz(output_unit)
         if use_layers:

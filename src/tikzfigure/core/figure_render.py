@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from importlib.metadata import version
 from typing import Any
 
@@ -23,6 +23,11 @@ link_string = "% https://github.com/max-models/tikzfigure"
 link_string += " " * (line_length - len(link_string) - 2) + "%\n"
 #: The layer of the background grid, below the ones of the user.
 GRID_LAYER = "background grid"
+#: What gives a picture or scope a box that its spies copy.
+_SPY_SCOPE = re.compile(r"spy\s+(?:scope|using)")
+#: The user's layer ``main`` in such a scope. What is on the main layer of PGF itself
+#: is drawn at once, below the layers that should be under it.
+_MAIN_FOR_SPIES = "main for spies"
 line_separator = "% " + "-" * (line_length - 5) + " %\n"
 TIKZFIGURE_HEADER = line_separator + version_string + link_string + line_separator
 
@@ -235,6 +240,57 @@ class FigureRenderMixin:
             )
         return code
 
+    def _has_spy_scope(self) -> bool:
+        """Whether the options of the figure may let its spies copy what it draws."""
+        return any(_SPY_SCOPE.search(option) for option in self._figure_options())
+
+    @staticmethod
+    def _declare_layers(names: Iterable[str]) -> str:
+        names = list(names)
+        code = "% Define the layers library\n"
+        for name in names:
+            code += f"\\pgfdeclarelayer{{{name}}}\n"
+        return f"{code}\\pgfsetlayers{{{','.join(names)}}}\n"
+
+    def _render_layers(
+        self,
+        use_layers: bool,
+        verbose: bool = False,
+        output_unit: str | None = None,
+        own_picture: bool = True,
+    ) -> str:
+        """What the figure draws, with the declaration of its layers.
+
+        A spy copies the box that TikZ fills in a spy scope, but PGF keeps each layer
+        in a box of its own until the picture ends. So a figure with a spy scope
+        draws its layers at the end of that scope.
+
+        Args:
+            use_layers: Whether to draw on layers.
+            verbose: Unused; reserved for future debug output.
+            output_unit: Unit to convert the lengths to.
+            own_picture: Whether the figure is the whole picture. If not, the picture
+                declares the layers, and others may have drawn on them.
+        """
+        names = self._layer_names() if use_layers else []
+        code = self._render_content(bool(names), verbose, output_unit)
+        if not names:
+            return code
+        if not self._has_spy_scope():
+            return self._declare_layers(names) + code if own_picture else code
+
+        names = [_MAIN_FOR_SPIES if name == "main" else name for name in names]
+        code = code.replace(
+            "{pgfonlayer}{main}", f"{{pgfonlayer}}{{{_MAIN_FOR_SPIES}}}"
+        )
+        code += "\\csname pgf@insertlayers\\endcsname\n"
+        if not own_picture:
+            code = (
+                "\\csname pgf@savelayers\\endcsname\n"
+                f"{code}\\csname pgf@restorelayers\\endcsname\n"
+            )
+        return self._declare_layers(names) + code
+
     def _render_subfigure_axes(self, output_unit: str | None = None) -> str:
         """The axes side by side, without a grid of rows and columns."""
         code = (
@@ -251,7 +307,7 @@ class FigureRenderMixin:
         tikz_script_new = ""
         num_tabs = 0
         for line in tikz_script.split("\n"):
-            if "\\end" in line or "end \\foreach" in line:
+            if re.search(r"\\end(?!csname)", line) or "end \\foreach" in line:
                 num_tabs = max(num_tabs - 1, 0)
             tikz_script_new += f"{TAB * num_tabs}{line}".rstrip() + "\n"
             if "\\begin" in line or "start \\foreach" in line:
@@ -288,13 +344,7 @@ class FigureRenderMixin:
                 tikz_script += "hide axis\n"
             tikz_script += f"{TAB}]\n"
 
-        layers = self._layer_names() if use_layers else []
-        if layers:
-            tikz_script += "% Define the layers library\n"
-            for name in layers:
-                tikz_script += f"\\pgfdeclarelayer{{{name}}}\n"
-            tikz_script += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
-        tikz_script += self._render_content(bool(layers), verbose, output_unit)
+        tikz_script += self._render_layers(use_layers, verbose, output_unit)
 
         if self.ndim == 3:
             tikz_script += "\\end{axis}\n"
