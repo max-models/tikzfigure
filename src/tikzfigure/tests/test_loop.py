@@ -1,3 +1,8 @@
+import copy
+import pickle
+
+import pytest
+
 from tikzfigure import TikzFigure
 from tikzfigure.core.loop import Loop
 
@@ -88,3 +93,35 @@ def test_parametric_grid_renders_both_coordinate_families():
     assert tikz.count("\\foreach \\u in {0,0.5,1}") == 1
     assert tikz.count("\\foreach \\v in {0,1}") == 1
     assert tikz.count("samples=7") == 2
+
+
+@pytest.mark.parametrize(
+    "rebuild",
+    [copy.deepcopy, lambda obj: pickle.loads(pickle.dumps(obj))],
+    ids=["deepcopy", "pickle"],
+)
+def test_rebuilt_figure_with_loops(rebuild):
+    fig = TikzFigure()
+    with fig.loop("i", [1, 2]) as i:
+        with i.loop("j", range(4)) as j:
+            j.node(i * 2, j + 1, label="a", content="A")
+    rebuilt = rebuild(fig)
+    assert rebuilt == fig
+    assert str(rebuilt) == str(fig)
+
+    outer = rebuilt.layers.layers[0].items[0]
+    inner = outer.items[0]
+    assert outer.var._loop is outer and inner.var._loop is inner
+    outer.var.node(0, 0, label="new")
+    with inner:
+        rebuilt.add_node(0, 0, label="inside")
+    assert [item.label for item in outer.items[1:]] == ["new"]
+    assert [item.label for item in inner.items] == ["a", "inside"]
+    assert rebuilt != fig
+    assert "new" not in str(fig)
+
+
+def test_unknown_attribute_of_a_loop_variable():
+    with TikzFigure().loop("i", [1, 2]) as i:
+        with pytest.raises(AttributeError, match="nothing"):
+            i.nothing
