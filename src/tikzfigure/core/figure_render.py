@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from importlib.metadata import version
 from typing import Any
 
@@ -14,6 +15,17 @@ link_string = "% https://github.com/max-models/tikzfigure"
 link_string += " " * (line_length - len(link_string) - 2) + "%\n"
 line_separator = "% " + "-" * (line_length - 5) + " %\n"
 TIKZFIGURE_HEADER = line_separator + version_string + link_string + line_separator
+
+
+def _layer_order(label: int | str) -> tuple[int, float, str]:
+    """Sort key of a layer: numbers by their value, then names as text.
+
+    A number may be text, since the keys of a dictionary saved as JSON are.
+    """
+    text = str(label)
+    if re.fullmatch(r"-?\d+(\.\d+)?", text):
+        return (0, float(text), text)
+    return (1, 0.0, text)
 
 
 class FigureRenderMixin:
@@ -184,7 +196,7 @@ class FigureRenderMixin:
         if len(all_layer_keys) <= 1:
             use_layers = False
 
-        layers = sorted([str(lyr) for lyr in all_layer_keys])
+        layers = [str(lyr) for lyr in sorted(all_layer_keys, key=_layer_order)]
         if use_layers:
             tikz_script += "% Define the layers library\n"
             for lyr_str in layers:
@@ -237,7 +249,7 @@ class FigureRenderMixin:
                     tikz_script += axis.to_tikz(output_unit)
 
         rendered_layers = {layer.label for layer in ordered_layers}
-        for layer_key in sorted(axes_by_layer.keys()):
+        for layer_key in sorted(axes_by_layer, key=_layer_order):
             if layer_key not in rendered_layers:
                 for axis in axes_by_layer[layer_key]:
                     if use_layers:

@@ -1,5 +1,9 @@
+import json
+import re
+
 import pytest
 
+from tikzfigure import TikzFigure
 from tikzfigure.core.layer import LayerCollection, Tikzlayer
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
@@ -259,3 +263,47 @@ class TestLayerCollection:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def _declared_layers(fig: TikzFigure) -> list[str]:
+    tikz = fig.generate_tikz()
+    declared = re.findall(r"\\pgfdeclarelayer\{(.*)\}", tikz)
+    order = re.search(r"\\pgfsetlayers\{(.*)\}", tikz)
+    assert order is not None and order[1].split(",") == declared
+    return declared
+
+
+@pytest.mark.parametrize(
+    "labels, order",
+    [
+        ([10, 2], ["2", "10"]),
+        ([0, -2, 3, -10], ["-10", "-2", "0", "3"]),
+        (["main", 10, "back", 2, -1], ["-1", "2", "10", "back", "main"]),
+        (["10", "2", 1.5], ["1.5", "2", "10"]),
+        (["2nd", 10, "nan"], ["10", "2nd", "nan"]),
+    ],
+    ids=["two digits", "negative", "names", "numbers as text", "names like numbers"],
+)
+def test_layers_are_drawn_by_number(labels, order):
+    fig = TikzFigure()
+    for label in labels:
+        fig.add_node(0, 0, content="A", layer=label)
+    assert _declared_layers(fig) == order
+
+
+def test_layer_that_only_an_axis_uses():
+    fig = TikzFigure()
+    fig.add_node(0, 0, content="A", layer=2)
+    for label in (10, "back", 3):
+        fig.axis2d(layer=label).add_plot([0, 1], [0, 1])
+    assert _declared_layers(fig) == ["2", "3", "10", "back"]
+    blocks = re.findall(r"\\begin\{pgfonlayer\}\{(.*)\}", fig.generate_tikz())
+    assert blocks == ["2", "3", "10", "back"]
+
+
+def test_order_after_saving_as_json():
+    fig = TikzFigure()
+    for label in (10, 2):
+        fig.add_node(0, 0, content="A", layer=label)
+    restored = TikzFigure.from_dict(json.loads(json.dumps(fig.to_dict())))
+    assert _declared_layers(restored) == ["2", "10"]
