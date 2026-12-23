@@ -8,6 +8,7 @@ from tikzfigure.core.figure_paths import FigurePathMixin
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
+from tikzfigure.core.path_node import compact_range
 from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
@@ -247,9 +248,10 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
         self._values = list(values)
 
     def _render_values(self) -> str:
-        if self._range_spec is not None and len(self._values) >= 3:
-            return f"{self._values[0]},{self._values[1]},...,{self._values[-1]}"
-        return ",".join(str(v) for v in self.values)
+        values = self._values
+        if self._range_spec is not None:
+            values = compact_range(values)
+        return ",".join(str(value) for value in values)
 
     @property
     def variable(self) -> str:

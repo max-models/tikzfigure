@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from typing import Any
 
@@ -70,6 +71,38 @@ class NodePathBuilder:
                 radius=radius,
                 **kwargs,
             )
+        )
+        return self
+
+    def node(
+        self,
+        content: Any = "",
+        at: Any = None,
+        foreach: Mapping[str, Iterable[Any]] | None = None,
+        options: OptionInput | None = None,
+        **kwargs: Any,
+    ) -> NodePathBuilder:
+        """Put a node on the path, after the last point.
+
+        ``.node(r"\\x", at=(r"\\x", 0), foreach={"x": [1, 2, 3]})`` gives
+        ``node foreach \\x in {1,2,3} at (\\x, 0) {\\x}``.
+
+        Args:
+            content: Text or LaTeX content of the node.
+            at: Its position: coordinates, a node, or a string such as
+                ``"a.north"``. By default it is at the last point.
+            foreach: The variables of a loop that repeats the node, with their
+                values. Several variables give nested loops.
+            options: Flag-style TikZ options of the node.
+            **kwargs: Keyword-style TikZ options of the node.
+        """
+        segment = {"connector": "node", "content": content, **kwargs}
+        if at is not None:
+            segment["at"] = at
+        if foreach is not None:
+            segment["foreach"] = foreach
+        self._segment_options.append(
+            self._normalize_segment_options(options=options, **segment)
         )
         return self
 
