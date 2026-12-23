@@ -306,7 +306,8 @@ def func(name: str | object, *args: Any) -> Expr:
     """Call an arbitrary PGF math function by name.
 
     ``name`` may be either a function name string such as ``"sin"`` or a
-    :class:`~tikzfigure.core.declared_function.DeclaredFunction`.
+    :class:`~tikzfigure.core.declared_function.DeclaredFunction`. A function without
+    arguments is written as its name alone, since PGF misreads ``name()``.
     """
     from tikzfigure.core.declared_function import DeclaredFunction
 
@@ -314,6 +315,8 @@ def func(name: str | object, *args: Any) -> Expr:
         return name(*args)
     if not isinstance(name, str):
         raise TypeError("func() expects a function name string or DeclaredFunction.")
+    if not args:
+        return Expr(name)
     rendered_args = [arg.pgf if isinstance(arg, Expr) else str(arg) for arg in args]
     return Expr(f"{name}({', '.join(rendered_args)})")
 
