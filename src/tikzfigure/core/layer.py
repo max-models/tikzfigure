@@ -1,4 +1,3 @@
-import re
 from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -13,14 +12,6 @@ from tikzfigure.core.serialization import plain_value
 if TYPE_CHECKING:
     from tikzfigure.core.axis import Axis2D
     from tikzfigure.core.figure import TikzFigure
-
-
-#: Code that may draw a picture inside the picture: a command for one, an environment
-#: such as an axis, or a spy, whose copy is one.
-_INNER_PICTURE = re.compile(
-    r"\\(?:tikz|tikzpicture|pgfpicture|spy)(?![A-Za-z])"
-    r"|\\begin\s*\{(?!scope\})"
-)
 
 
 class Tikzlayer:
@@ -86,7 +77,6 @@ class Tikzlayer:
         verbose: bool = False,
         output_unit: str | None = None,
         axes: "Sequence[Axis2D]" = (),
-        unknown_code: bool = False,
     ) -> str:
         """Generate the TikZ code for this layer.
 
@@ -96,7 +86,6 @@ class Tikzlayer:
             verbose: Unused; reserved for future debug output.
             output_unit: Unit to convert the lengths to.
             axes: Axes to draw on this layer, after its items.
-            unknown_code: Whether the items may use macros that draw a picture.
 
         Returns:
             The complete TikZ code string for this layer, including the
@@ -106,13 +95,11 @@ class Tikzlayer:
         if use_layers:
             tikz_script += f"\n% Layer {self.label}\n"
             tikz_script += f"\\begin{{pgfonlayer}}{{{self.label}}}\n"
-        items = "".join(item.to_tikz(output_unit) for item in self.items)
-        # a picture inside this one, such as an axis, is drawn on its main layer
-        only_main = "\\pgfsetlayers{main}\n" if use_layers else ""
-        if items and (unknown_code or _INNER_PICTURE.search(items)):
-            tikz_script += only_main + items
-        else:
-            tikz_script += items + (only_main if axes else "")
+        for item in self.items:
+            tikz_script += item.to_tikz(output_unit)
+        if use_layers and axes:
+            # an axis is a picture of its own, drawn on its main layer
+            tikz_script += "\\pgfsetlayers{main}\n"
         for axis in axes:
             tikz_script += axis.to_tikz(output_unit)
         if use_layers:

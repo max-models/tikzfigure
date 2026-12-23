@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from importlib.metadata import version
 from typing import Any
 
@@ -25,6 +25,12 @@ link_string = "% https://github.com/max-models/tikzfigure"
 link_string += " " * (line_length - len(link_string) - 2) + "%\n"
 #: The layer of the background grid, below the ones of the user.
 GRID_LAYER = "background grid"
+#: Code that may draw a picture inside the picture: a command for one, or an
+#: environment such as an axis.
+_INNER_PICTURE = re.compile(
+    r"\\(?:tikz|tikzpicture|pgfpicture)(?![A-Za-z])"
+    r"|\\begin\s*\{(?!(?:scope|pgfonlayer)\})"
+)
 #: The user's layer ``main`` in a figure with spies. What is on PGF's own main layer
 #: is drawn at once, below the layers that should be under it.
 _MAIN_FOR_SPIES = "main for spies"
@@ -209,12 +215,8 @@ class FigureRenderMixin:
         use_layers: bool,
         verbose: bool = False,
         output_unit: str | None = None,
-        unknown_code: bool = False,
     ) -> str:
-        """The background grid, the objects and the axes, layer by layer.
-
-        With *unknown_code*, the document has macros that are not known here.
-        """
+        """The background grid, the objects and the axes, layer by layer."""
         code = ""
         if self._grid:
             grid = f"{TAB}\\draw[step=1cm, gray, very thin] (-10,-10) grid (10,10);\n"
@@ -241,13 +243,14 @@ class FigureRenderMixin:
                 verbose=verbose,
                 output_unit=output_unit,
                 axes=axes_by_layer.get(layer.label, ()),
-                unknown_code=unknown_code,
             )
         return code
 
+    def _items(self) -> list[Any]:
+        return [item for layer in self.layers.layers.values() for item in layer.items]
+
     def _warn_of_unseen_targets(self) -> None:
-        items = [item for layer in self.layers.layers.values() for item in layer.items]
-        for spy, node in unseen_targets(items, self._named_styles):
+        for spy, node in unseen_targets(self._items(), self._named_styles):
             warnings.warn(
                 f"The copy of {spy!r} does not show {node!r}, which is outside of its "
                 "spy scope. Add the node to the scope, or call spy() of the figure.",
@@ -255,11 +258,12 @@ class FigureRenderMixin:
             )
 
     @staticmethod
-    def _declare_layers(names: Iterable[str]) -> str:
-        names = list(names)
+    def _declare_layers(names: list[str], with_main: bool) -> str:
         code = "% Define the layers library\n"
         for name in names:
             code += f"\\pgfdeclarelayer{{{name}}}\n"
+        if with_main and "main" not in names:
+            names = ["main", *names]
         return f"{code}\\pgfsetlayers{{{','.join(names)}}}\n"
 
     def _render_layers(
@@ -270,6 +274,9 @@ class FigureRenderMixin:
         around: FigureRenderMixin | None = None,
     ) -> str:
         """What the figure draws, with the declaration of its layers.
+
+        A picture inside this one, such as the copy of a spy, draws on its main layer
+        and takes over the list of layers, so the main layer must be listed too.
 
         A spy copies the box that TikZ fills in a spy scope, but PGF keeps each layer
         in a box of its own until the picture ends. So a figure with spies draws its
@@ -284,18 +291,23 @@ class FigureRenderMixin:
                 others may have drawn on them.
         """
         self._warn_of_unseen_targets()
-        document = (around or self)._document()
         names = self._layer_names() if use_layers else []
-        code = self._render_content(
-            bool(names),
-            verbose,
-            output_unit,
-            unknown_code=bool(document.setup) or loads_unknown_code("", *document[1:]),
-        )
+        code = self._render_content(bool(names), verbose, output_unit)
         if not names:
             return code
-        if "spy" not in " ".join([*self._figure_options(), document.setup, code]):
-            return code if around else self._declare_layers(names) + code
+        document = (around or self)._document()
+        options = self._figure_options()
+        if "spy" not in " ".join([*options, document.setup, code]):
+            if around:
+                return code
+            # an axis of the figure takes care of itself
+            source = [*options, *(item.to_tikz() for item in self._items())]
+            inner_pictures = (
+                bool(document.setup)
+                or loads_unknown_code("", document.packages, document.libraries)
+                or _INNER_PICTURE.search(" ".join(source)) is not None
+            )
+            return self._declare_layers(names, inner_pictures) + code
 
         names = [_MAIN_FOR_SPIES if name == "main" else name for name in names]
         code = code.replace(
@@ -307,9 +319,7 @@ class FigureRenderMixin:
                 "\\csname pgf@savelayers\\endcsname\n"
                 f"{code}\\csname pgf@restorelayers\\endcsname\n"
             )
-        else:  # without a spy scope after all, what is drawn is on the main layer now
-            code += "\\pgfsetlayers{main}\n"
-        return self._declare_layers(names) + code
+        return self._declare_layers(names, with_main=True) + code
 
     def _render_subfigure_axes(self, output_unit: str | None = None) -> str:
         """The axes side by side, without a grid of rows and columns."""

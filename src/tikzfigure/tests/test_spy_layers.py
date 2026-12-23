@@ -137,16 +137,51 @@ def test_a_spy_scope_hidden_in_the_document_setup(tmp_path) -> None:
         (r"\begin{pgfpicture}\pgftext{A}\end{pgfpicture}", {}),
         (r"\pgfpicture\pgftext{A}\endpgfpicture", {}),
         (r"\begin{tikzcd}A\end{tikzcd}", {"extra_packages": ["tikz-cd"]}),
+        (r"\tcbox{A}", {"extra_packages": ["tcolorbox"]}),
         (r"\mine", {"document_setup": r"\newcommand{\mine}{\tikz\node{A};}"}),
     ],
 )
-@pytest.mark.parametrize("subfigure", [False, True])
-def test_a_picture_in_a_node_is_drawn(picture, settings, subfigure, tmp_path) -> None:
-    fig = TikzFigure(**settings, **({"rows": 1, "cols": 1} if subfigure else {}))
-    drawing = fig.add_subfigure() if subfigure else fig
-    drawing.add_node(0, 0, content=picture)
-    drawing.add_node(1, 0, content="B", layer=1)
+def test_a_picture_in_a_node_is_drawn(picture, settings, tmp_path) -> None:
+    fig = TikzFigure(**settings)
+    fig.add_node(0, 0, content=picture)
+    fig.add_node(1, 0, content="B", layer=1)
     assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10)]
+
+
+def test_a_picture_in_a_style_is_drawn(tmp_path) -> None:
+    fig = TikzFigure()
+    fig.add_style("mine", r"label={\tikz\node{A};}")
+    fig.add_node(0, 0, content="C", options=["mine"])
+    fig.add_node(3, 0, content="B", layer=1)
+    assert sorted(drawn(fig, tmp_path / "a.pdf")) == [("A", 10), ("B", 10), ("C", 10)]
+
+
+def test_a_subfigure_with_a_picture_and_a_spy(tmp_path) -> None:
+    fig = TikzFigure(
+        rows=1, cols=1, document_setup=r"\newcommand{\mine}{\tikz\node{A};}"
+    )
+    sub = fig.add_subfigure()
+    sub.add_node(0, 0, content=r"\mine")
+    sub.add_node(1, 0, content="B", layer=1)
+    sub.spy((0, 0), layer=1, **SPY)
+    assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10), ("A", 20)]
+
+
+@pytest.mark.parametrize("subfigure", [False, True])
+@pytest.mark.parametrize("setup", [None, r"\newcommand{\R}{R}"])
+@pytest.mark.parametrize("spy", [False, True])
+def test_raw_tikz_can_use_the_layers(subfigure, setup, spy, tmp_path) -> None:
+    grid = {"rows": 1, "cols": 1} if subfigure else {}
+    fig = TikzFigure(document_setup=setup, **grid)
+    drawing = fig.add_subfigure() if subfigure else fig
+    drawing.add_raw(r"\begin{pgfonlayer}{1}\node at (1,0) {B};\end{pgfonlayer}")
+    drawing.add_node(0, 0, content="A")
+    drawing.add_node(2, 0, content="C", layer=1)
+    if spy:
+        drawing.spy((0, 0), **SPY)
+    copy = [("A", 20)] if spy else []
+    texts = drawn(fig, tmp_path / "a.pdf")
+    assert texts == [("A", 10), ("B", 10), ("C", 10), *copy]
 
 
 def test_an_axis_in_raw_tikz_is_drawn(tmp_path) -> None:
@@ -158,7 +193,9 @@ def test_an_axis_in_raw_tikz_is_drawn(tmp_path) -> None:
     assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10)]
 
 
-@pytest.mark.parametrize("target", ["object", "name", "anchor", "place"])
+@pytest.mark.parametrize(
+    "target", ["object", "b", "(b.north)", (1.0, 0), "(1, 0)", "1cm,0.0", ("1", "0")]
+)
 @pytest.mark.parametrize("layer", [0, 1])
 @pytest.mark.parametrize("style", [False, True])
 def test_a_spy_that_cannot_see_its_target_warns(target, layer, style) -> None:
@@ -169,8 +206,7 @@ def test_a_spy_that_cannot_see_its_target_warns(target, layer, style) -> None:
     local = fig.add_scope(options=["zoom"]) if style else fig.add_spy_scope()
     with local.add_scope() as inner:
         inner.node(0, 0, content="A", label="a")
-        on = {"object": outside, "name": "b", "anchor": "(b.north)", "place": (1.0, 0)}
-        inner.spy(on[target], **SPY)
+        inner.spy(outside if target == "object" else target, **SPY)
     with pytest.warns(UserWarning, match="outside of its spy scope"):
         fig.generate_tikz()
 
@@ -183,6 +219,8 @@ def test_a_spy_that_sees_its_target_does_not_warn() -> None:
         local.node(0, 1, content="C", label="c")
         for target in ("c", (0, 1), (5, 5)):
             local.spy(target, **SPY)
+    with fig.add_spy_scope(xshift="3cm") as shifted:
+        shifted.spy((0, 0), **SPY)  # not where the node of the figure is
     fig.spy((1, 0), **SPY)
     fig.generate_tikz()
 
