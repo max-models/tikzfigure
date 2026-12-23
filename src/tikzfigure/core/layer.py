@@ -15,11 +15,11 @@ if TYPE_CHECKING:
     from tikzfigure.core.figure import TikzFigure
 
 
-#: Code that draws a picture inside the picture: an axis is one, and so is the copy
-#: that a spy makes.
+#: Code that may draw a picture inside the picture: a command for one, an environment
+#: such as an axis, or a spy, whose copy is one.
 _INNER_PICTURE = re.compile(
-    r"\\(?:tikz|spy)(?![A-Za-z])"
-    r"|\\begin\s*\{(?:tikzpicture|pgfpicture|\w*axis|groupplot|smithchart)\}"
+    r"\\(?:tikz|tikzpicture|pgfpicture|spy)(?![A-Za-z])"
+    r"|\\begin\s*\{(?!scope\})"
 )
 
 
@@ -86,6 +86,7 @@ class Tikzlayer:
         verbose: bool = False,
         output_unit: str | None = None,
         axes: "Sequence[Axis2D]" = (),
+        unknown_code: bool = False,
     ) -> str:
         """Generate the TikZ code for this layer.
 
@@ -95,6 +96,7 @@ class Tikzlayer:
             verbose: Unused; reserved for future debug output.
             output_unit: Unit to convert the lengths to.
             axes: Axes to draw on this layer, after its items.
+            unknown_code: Whether the items may use macros that draw a picture.
 
         Returns:
             The complete TikZ code string for this layer, including the
@@ -107,7 +109,7 @@ class Tikzlayer:
         items = "".join(item.to_tikz(output_unit) for item in self.items)
         # a picture inside this one, such as an axis, is drawn on its main layer
         only_main = "\\pgfsetlayers{main}\n" if use_layers else ""
-        if _INNER_PICTURE.search(items):
+        if items and (unknown_code or _INNER_PICTURE.search(items)):
             tikz_script += only_main + items
         else:
             tikz_script += items + (only_main if axes else "")

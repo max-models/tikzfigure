@@ -110,15 +110,81 @@ def test_a_spy_in_a_subfigure_leaves_the_others_alone(tmp_path) -> None:
     assert max(map(order.index, "CE")) < min(map(order.index, "DF"))
 
 
-def test_pictures_inside_a_layer_are_drawn(tmp_path) -> None:
+@pytest.mark.parametrize("mode", ["outlines", "overlays"])
+def test_a_figure_with_spy_options(mode, tmp_path) -> None:
     fig = TikzFigure()
-    fig.add_node(0, 0, content=r"\tikz\node{A};")
-    fig.add_raw(
-        r"\begin{axis}[hide axis]\addplot coordinates {(0,0)} node {B};\end{axis}"
+    fig.configure_spy_scope(mode=mode, size="1cm", magnification=2)
+    two_layers(fig)
+    fig.spy((0, 0), at=(2, 2))
+    assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10), ("A", 20)]
+
+
+def test_a_spy_scope_hidden_in_the_document_setup(tmp_path) -> None:
+    fig = TikzFigure(
+        figure_setup="zoom",
+        document_setup=r"\usetikzlibrary{spy}\tikzset{zoom/.style={spy using outlines}}",
     )
-    fig.add_node(-1, 0, content="C", layer=1)
-    texts = drawn(fig, tmp_path / "a.pdf")
-    assert sorted(texts) == [("A", 10), ("B", 10), ("C", 10)]
+    two_layers(fig)
+    fig.add_raw(r"\spy[size=1cm, magnification=2] on (0,0) in node at (2,2);")
+    assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10), ("A", 20)]
+
+
+@pytest.mark.parametrize(
+    ("picture", "settings"),
+    [
+        (r"\tikz\node{A};", {}),
+        (r"\begin{tikzpicture}\node{A};\end{tikzpicture}", {}),
+        (r"\begin{pgfpicture}\pgftext{A}\end{pgfpicture}", {}),
+        (r"\pgfpicture\pgftext{A}\endpgfpicture", {}),
+        (r"\begin{tikzcd}A\end{tikzcd}", {"extra_packages": ["tikz-cd"]}),
+        (r"\mine", {"document_setup": r"\newcommand{\mine}{\tikz\node{A};}"}),
+    ],
+)
+@pytest.mark.parametrize("subfigure", [False, True])
+def test_a_picture_in_a_node_is_drawn(picture, settings, subfigure, tmp_path) -> None:
+    fig = TikzFigure(**settings, **({"rows": 1, "cols": 1} if subfigure else {}))
+    drawing = fig.add_subfigure() if subfigure else fig
+    drawing.add_node(0, 0, content=picture)
+    drawing.add_node(1, 0, content="B", layer=1)
+    assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10)]
+
+
+def test_an_axis_in_raw_tikz_is_drawn(tmp_path) -> None:
+    fig = TikzFigure()
+    fig.add_raw(
+        r"\begin{axis}[hide axis]\addplot coordinates {(0,0)} node {A};\end{axis}"
+    )
+    fig.add_node(-1, 0, content="B", layer=1)
+    assert drawn(fig, tmp_path / "a.pdf") == [("A", 10), ("B", 10)]
+
+
+@pytest.mark.parametrize("target", ["object", "name", "anchor", "place"])
+@pytest.mark.parametrize("layer", [0, 1])
+@pytest.mark.parametrize("style", [False, True])
+def test_a_spy_that_cannot_see_its_target_warns(target, layer, style) -> None:
+    fig = TikzFigure()
+    outside = fig.add_node(1, 0, content="B", label="b", layer=layer)
+    if style:
+        fig.add_style("zoom", "spy using outlines")
+    local = fig.add_scope(options=["zoom"]) if style else fig.add_spy_scope()
+    with local.add_scope() as inner:
+        inner.node(0, 0, content="A", label="a")
+        on = {"object": outside, "name": "b", "anchor": "(b.north)", "place": (1.0, 0)}
+        inner.spy(on[target], **SPY)
+    with pytest.warns(UserWarning, match="outside of its spy scope"):
+        fig.generate_tikz()
+
+
+@pytest.mark.filterwarnings("error")
+def test_a_spy_that_sees_its_target_does_not_warn() -> None:
+    fig = TikzFigure()
+    two_layers(fig)
+    with fig.add_spy_scope() as local:
+        local.node(0, 1, content="C", label="c")
+        for target in ("c", (0, 1), (5, 5)):
+            local.spy(target, **SPY)
+    fig.spy((1, 0), **SPY)
+    fig.generate_tikz()
 
 
 def test_a_spy_loads_and_labels_nothing_more() -> None:
