@@ -62,7 +62,7 @@ print(fig)
     \node[shape=circle, fill=purple!40!orange] (node1) at ({2}, {0}) {Figure};
     \draw[color=gray, line width=2, arrows=->] (node0) to (node1);
     \foreach \angle in {40,60,80,100,120,140,160,180,200,220,240,260,280,300,320}{
-        \node[shape=circle, fill=red!50] () at ({\R*cos(\angle)}, {\R*sin(\angle)}) {};
+        \node[shape=circle, fill=red!50] at ({\R*cos(\angle)}, {\R*sin(\angle)}) {};
     }
 \end{tikzpicture}
 ```

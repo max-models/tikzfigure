@@ -41,7 +41,7 @@ def test_loop_context_target_is_usable_as_variable_and_builder():
     assert str(i) == "\\i"
     assert i.var == i
     assert "\\foreach \\i in {0,1,...,2}{" in tikz
-    assert "\\node () at ({2 * \\i}, {0}) {\\i};" in tikz
+    assert "\\node at ({2 * \\i}, {0}) {\\i};" in tikz
 
 
 def test_figure_methods_attach_to_active_loop_context():
@@ -53,7 +53,7 @@ def test_figure_methods_attach_to_active_loop_context():
     tikz = fig.generate_tikz()
 
     assert "\\foreach \\i in {0,1,...,2}{" in tikz
-    assert "\\node (node0) at ({2 * \\i}, {0}) {\\i};" in tikz
+    assert "\\node at ({2 * \\i}, {0}) {\\i};" in tikz
 
 
 def test_figure_plot_attaches_to_active_loop_context():

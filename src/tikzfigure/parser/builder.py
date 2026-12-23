@@ -443,8 +443,11 @@ class TikzBuilder:
             figure._append_figure_setup_items(raw)
 
     def _reserve_auto_labels(self, body: str) -> None:
-        """Keep auto-generated ``node<N>`` labels clear of labels in *body*."""
-        for match in re.finditer(r"\(\s*node(\d+)\s*[.)]", body):
+        """Keep auto-generated ``node<N>`` labels clear of those in *body*.
+
+        Any text counts: a label that is mentioned is printed with its node.
+        """
+        for match in re.finditer(r"node(\d+)", body):
             self.figure._sync_node_counter_from_label(f"node{match.group(1)}")
 
     # -------------------------------------------------------------- #

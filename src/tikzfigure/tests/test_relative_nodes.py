@@ -29,7 +29,7 @@ def test_same_tikz_as_add_node(direction):
 
     assert by_method == by_option
     assert str(by_method) == str(by_option)
-    assert f"{direction.replace('_', ' ')}=n1] (node1) {{B}};" in str(by_method)
+    assert f"{direction.replace('_', ' ')}=n1] {{B}};" in str(by_method)
     assert n2 is by_method.layers.get_node("node1")
 
 
