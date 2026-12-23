@@ -1,5 +1,6 @@
 """Nodes placed beside another one by a method of that node."""
 
+import copy
 import pickle
 import shutil
 
@@ -279,3 +280,70 @@ def test_distance_in_the_pdf(tmp_path):
     for name, (dx, dy) in expected.items():
         assert centre[name][0] - centre["A"][0] == pytest.approx(dx * cm, abs=0.5)
         assert centre["A"][1] - centre[name][1] == pytest.approx(dy * cm, abs=0.5)
+
+
+@pytest.mark.parametrize("anchor", ["node0", "node2"])
+def test_automatic_label_in_a_copy_is_new(anchor):
+    fig = TikzFigure()
+    fig.add_node(content="top")  # node0
+    with fig.scope() as scope, scope.loop("i", [1, 2]):
+        fig.add_node(content="A")  # node1
+        fig.add_node(content="B")  # node2
+    for restored in (fig.copy(), TikzFigure.from_dict(fig.to_dict())):
+        node = restored.layers.get_node(anchor)
+        assert node.right_of(content="new").label == "node3"
+        assert restored.add_node().label == "node4"
+
+
+DUPLICATES = {
+    "copy": copy.copy,
+    "deepcopy": copy.deepcopy,
+    "pickle": lambda obj: pickle.loads(pickle.dumps(obj)),
+}
+
+
+@pytest.mark.parametrize("duplicate", DUPLICATES.values(), ids=DUPLICATES)
+@pytest.mark.parametrize("inside", ["layer", "scope", "loop"])
+def test_duplicate_of_a_node_is_in_no_figure(duplicate, inside):
+    fig = TikzFigure()
+    fig.add_loop("j", [1, 2])
+    place = {
+        "layer": lambda: fig,
+        "scope": fig.add_scope,
+        "loop": lambda: fig.add_loop("i", [1]),
+    }[inside]()
+    node = place.add_node(0, 0, label="a", content="A")
+    twin = duplicate(node)
+    assert twin == node
+    with pytest.raises(ValueError, match="in a figure"):
+        twin.right_of(content="B")
+    assert b"TikzFigure" not in pickle.dumps(node)
+    assert node.right_of(label="b") is fig.layers.get_node("b")
+
+
+@pytest.mark.parametrize("name", ["deepcopy", "pickle"])
+@pytest.mark.parametrize("part", ["figure", "layers", "scope"])
+def test_duplicate_of_what_holds_the_nodes(name, part):
+    fig = TikzFigure()
+    outer = fig.add_node(0, 0, label="a")
+    scope = fig.add_scope()
+    inner = scope.add_scope().add_node(1, 1, label="b")
+    before = str(fig)
+
+    twin = DUPLICATES[name]({"figure": fig, "layers": fig.layers, "scope": scope}[part])
+    get_node = twin.layers.get_node if part == "figure" else twin.get_node
+    for label in ("a", "b"):
+        node = get_node(label)
+        assert node is not outer and node is not inner
+        new = node.right_of(label=f"{label}2")
+        assert get_node(f"{label}2") is new
+    assert str(fig) == before
+
+
+def test_layer_of_the_new_node_in_a_scope():
+    fig = TikzFigure()
+    with fig.scope(layer=3) as scope:
+        a = fig.add_node(0, 0, label="a")
+    assert a.right_of(label="b").layer == 3
+    assert a.right_of(label="c", layer=7) is scope.items[-1]
+    assert list(fig.layers.layers) == [3]

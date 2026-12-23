@@ -280,3 +280,10 @@ class LayerCollection:
     def num_layers(self) -> int:
         """Number of layers currently in the collection."""
         return len(self._layers)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        if self._figure is not None:
+            for label, layer in self._layers.items():
+                for item in layer.items:
+                    set_place(item, Place(self._figure, layer=label))

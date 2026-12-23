@@ -595,3 +595,11 @@ class Node(TikzObject):
             "user_supplied_label", node.label != ""
         )
         return node
+
+    def __getstate__(self) -> dict[str, Any]:
+        """The state to copy or pickle: without the place, which is not the node's.
+
+        Otherwise a copy of one node would hold a copy of the whole figure. The
+        layers and containers give the nodes that are copied with them their place.
+        """
+        return {**self.__dict__, "_place": None}
