@@ -78,6 +78,11 @@ HIDDEN = {
     "text": r"\newcommand{\n}{node} \draw (\n0) -- (1,1);",
     "list": r"\foreach \n in {node0,...,node9} \draw (\n) -- (1,1);",
     "list with dots": r"\foreach \n in {node0, \dots, node9} \draw (\n) -- (1,1);",
+    "end of a list": r"\foreach \p in {x, node1} \draw (\p0) -- (1,1);",
+    "parts": r"\foreach \a/\b in {node/0,node/1} \draw (\a\b) -- (1,1);",
+    "parts turned round": r"\foreach \b/\a in {0/node,1/node} \draw (\a\b) -- (1,1);",
+    "own package": r"\usepackage{mylinks}\link{0}",
+    "own library": r"\usetikzlibrary{mylinks}\link{0}",
     "file": r"\input{arrows}",
 }
 
@@ -89,6 +94,28 @@ def test_all_labels_if_a_reference_cannot_be_read(code: str, in_setup: bool) -> 
     if not in_setup:
         fig.add_raw(code)
     assert named_nodes(fig) == ["node0", "node1"]
+
+
+def test_all_labels_with_a_package_of_the_user() -> None:
+    assert named_nodes(two_nodes(extra_packages=["mylinks"])) == ["node0", "node1"]
+    fig = two_nodes()
+    fig.usetikzlibrary("mylinks")
+    assert named_nodes(fig) == ["node0", "node1"]
+
+
+def test_known_packages() -> None:
+    fig = two_nodes(extra_packages=["amsmath", "pgfplots"])
+    fig.usetikzlibrary("calc", "automata")
+    assert named_nodes(fig) == []
+
+
+@pytest.mark.parametrize(
+    "code", ["\\draw (node%\n0) -- (1,1);", "\\draw (no% x\n  de0) -- (1,1);"]
+)
+def test_name_split_by_a_comment(code: str) -> None:
+    fig = two_nodes()
+    fig.add_raw(code)
+    assert named_nodes(fig) == ["node0"]
 
 
 @pytest.mark.parametrize("setup", ["remember picture", "name prefix=a-"])
@@ -172,6 +199,18 @@ def test_subfigures() -> None:
     assert set(named_nodes(fig)) == {"node0"}
 
 
+def test_subfigure_with_a_macro_of_the_figure() -> None:
+    fig = TikzFigure(
+        rows=1,
+        cols=1,
+        document_setup=r"\newcommand{\link}[1]{\draw (node#1) -- (1,1);}",
+    )
+    subfigure = fig.add_subfigure()
+    subfigure.add_node(0, 0)
+    subfigure.add_raw(r"\link{0}")
+    assert named_nodes(fig) == ["node0"]
+
+
 def test_node_alone_keeps_its_label() -> None:
     fig = two_nodes()
     fig.generate_tikz()
@@ -185,6 +224,16 @@ def test_parsing_gives_the_same_code(refer) -> None:
     code = fig.generate_tikz()
     parsed = parse_tikz(code).figure.generate_tikz()
     assert "".join(parsed.split()) == "".join(code.split())
+
+
+def test_parsing_a_text_with_a_free_label() -> None:
+    fig = TikzFigure()
+    fig.add_node(0, 0, content="see node3")
+    fig.add_node(1, 0, content="B")
+    fig.draw([fig.add_node(2, 0, content="C"), (1, 1)])
+    code = fig.generate_tikz()
+    assert named_nodes(fig) == ["node2"]
+    assert parse_tikz(code).figure.generate_tikz() == code
 
 
 def test_python_code_leaves_the_label_out() -> None:

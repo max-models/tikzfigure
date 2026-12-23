@@ -88,6 +88,50 @@ def _split_names(lists: Iterable[str]) -> set[str]:
     return {name.strip() for names in lists for name in names.split(",")} - {""}
 
 
+class _LoadedNames(NamedTuple):
+    packages: set[str]
+    libraries: set[str]
+    unread: bool  # more may be loaded, by code that is not read here
+
+
+def _loaded_names(
+    source: str, packages: Iterable[str], libraries: Iterable[str]
+) -> _LoadedNames:
+    package_lists, library_lists = [*packages], [*libraries]
+    unread = _UNKNOWN_CODE.search(source) is not None
+    for match in _LOAD_COMMAND.finditer(source):
+        if match["simple"] is None:
+            unread = True
+        elif "library" in match["command"]:
+            library_lists.append(match["names"])
+        else:
+            package_lists.append(match["names"])
+    return _LoadedNames(
+        _split_names(package_lists), _split_names(library_lists), unread
+    )
+
+
+def loads_unknown_code(
+    source: str, packages: Iterable[str] = (), libraries: Iterable[str] = ()
+) -> bool:
+    """Whether a document may use macros or styles that are not known here.
+
+    That is so if it reads another file, or a package or library that may be the
+    user's own.
+
+    Args:
+        source: The TikZ code with the document setup.
+        packages: Other LaTeX packages that the document loads.
+        libraries: Other TikZ libraries that the document loads.
+    """
+    loaded = _loaded_names(source, packages, libraries)
+    return (
+        loaded.unread
+        or not loaded.packages <= _INDEPENDENT_PACKAGES | {"pgfplots"}
+        or not loaded.libraries <= _LIBRARIES_WITHOUT_ARROWS | _LIBRARIES_WITH_ARROWS
+    )
+
+
 def find_requirements(
     source: str, packages: Iterable[str] = (), libraries: Iterable[str] = ()
 ) -> LatexRequirements:
@@ -104,26 +148,19 @@ def find_requirements(
     Returns:
         Whether pgfplots is needed, and the TikZ libraries that are.
     """
-    package_lists, library_lists = [*packages], [*libraries]
-    unknown = _UNKNOWN_CODE.search(source) is not None
-    for match in _LOAD_COMMAND.finditer(source):
-        if match["simple"] is None:
-            unknown = True
-        elif "library" in match["command"]:
-            library_lists.append(match["names"])
-        else:
-            package_lists.append(match["names"])
-    library_names = _split_names(library_lists)
+    loaded = _loaded_names(source, packages, libraries)
     if (
-        unknown
+        loads_unknown_code(source, packages, libraries)
+        or "pgfplots" in loaded.packages
         or _PGFPLOTS.search(source)
-        or not _split_names(package_lists) <= _INDEPENDENT_PACKAGES
-        or not library_names <= _LIBRARIES_WITHOUT_ARROWS | _LIBRARIES_WITH_ARROWS
     ):
         # the axes draw arrows of their own
         return LatexRequirements(True, [ArrowsMetaLibrary.name])
 
     needed = [name for name, used in _LIBRARIES.items() if used.search(source)]
-    if library_names & _LIBRARIES_WITH_ARROWS and ArrowsMetaLibrary.name not in needed:
+    if (
+        loaded.libraries & _LIBRARIES_WITH_ARROWS
+        and ArrowsMetaLibrary.name not in needed
+    ):
         needed.insert(0, ArrowsMetaLibrary.name)
     return LatexRequirements(False, needed)

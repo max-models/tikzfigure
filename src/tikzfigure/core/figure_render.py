@@ -5,6 +5,7 @@ from importlib.metadata import version
 from typing import Any
 
 from tikzfigure.core.automatic_labels import (
+    Document,
     marked_labels,
     print_needed_labels,
     unneeded_labels,
@@ -302,16 +303,21 @@ class FigureRenderMixin:
         tikz_script = tikz_script.replace(r"% {\end foreach}", "")
         return tikz_script
 
+    def _document(self) -> Document:
+        return Document(
+            self.document_setup or "", self._extra_packages or [], self._tikz_libraries
+        )
+
     def _unused_labels(self) -> set[str]:
         """The automatic labels that the TikZ code of this figure leaves out."""
         with marked_labels():
             code = self._render_marked()
-        return unneeded_labels(code, self.document_setup or "")
+        return unneeded_labels(code, self._document())
 
     def _render_tikz(self, *args: Any, **kwargs: Any) -> str:
         with marked_labels():
             code = self._render_marked(*args, **kwargs)
-        return print_needed_labels(code, self.document_setup or "")
+        return print_needed_labels(code, self._document())
 
     def generate_tikz(
         self,
