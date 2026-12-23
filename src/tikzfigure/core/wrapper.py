@@ -42,10 +42,6 @@ class TikzWrapper:
         self.layer: int = layer
         self.options: dict[str, Any] = kwargs
 
-    def __repr__(self) -> str:
-        """The class name and the arguments that are set, on one line."""
-        return object_repr(self)
-
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Return the raw TikZ string for this wrapper.
 
@@ -53,3 +49,7 @@ class TikzWrapper:
             The verbatim TikZ code passed at construction time.
         """
         return self.raw_tikz
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
