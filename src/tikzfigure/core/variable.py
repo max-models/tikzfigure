@@ -1,7 +1,11 @@
 from typing import Any
 
 from tikzfigure.core.base import TikzObject
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 
 
 class Variable(TikzObject):
@@ -33,7 +37,7 @@ class Variable(TikzObject):
             comment: Optional comment prepended in the TikZ output.
         """
         super().__init__(label=label, layer=layer, comment=comment)
-        self._value = value
+        self._value = plain_value(value)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Return the TikZ representation of this variable.

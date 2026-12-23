@@ -7,6 +7,7 @@ from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.placement import Place, set_place
 from tikzfigure.core.references import defined_names, references
+from tikzfigure.core.serialization import plain_value
 
 if TYPE_CHECKING:
     from tikzfigure.core.axis import Axis2D
@@ -245,8 +246,7 @@ class LayerCollection:
         Returns:
             The *item* that was added.
         """
-        if layer is None:
-            layer = 0
+        layer = 0 if layer is None else plain_value(layer)
 
         if layer in self.layers:
             self._layers[layer].add(item)

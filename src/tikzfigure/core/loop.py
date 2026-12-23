@@ -13,7 +13,11 @@ from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.restore import nodes_by_label, restore_item, restore_nodes
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.math import Expr
 from tikzfigure.options import OptionInput
 
@@ -234,7 +238,7 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
         self._variable: str = variable
         self._var = LoopVariable(self)
         self._range_spec = self._extract_range_spec(values)
-        self._values: list[Any] = list(values)
+        self._values: list[Any] = plain_value(list(values))
         self._items: list[Any] = []
         self._node_resolver = node_resolver
         self._library_loader = library_loader
@@ -245,7 +249,7 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
 
     def _set_values(self, values: Sequence[Any]) -> None:
         self._range_spec = self._extract_range_spec(values)
-        self._values = list(values)
+        self._values = plain_value(list(values))
 
     def _render_values(self) -> str:
         values = self._values

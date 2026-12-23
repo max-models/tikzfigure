@@ -4,7 +4,11 @@ import math
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from tikzfigure.core.base import TikzObject
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 
 if TYPE_CHECKING:
     from tikzfigure.core.node import Node
@@ -61,6 +65,7 @@ class TikzCoordinate(TikzObject):
                 raise ValueError(
                     "When x is a coordinate tuple, do not also pass y or z."
                 )
+            x = plain_value(x)
             if len(x) == 2:
                 return x[0], x[1], None
             if len(x) == 3:
@@ -73,7 +78,7 @@ class TikzCoordinate(TikzObject):
             raise ValueError(
                 "Provide both x and y coordinates, or pass a coordinate tuple/TikzCoordinate."
             )
-        return x, y, z
+        return plain_value(x), plain_value(y), plain_value(z)
 
     def __init__(
         self,
