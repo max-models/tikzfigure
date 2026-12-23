@@ -129,6 +129,20 @@ class FigureLayoutMixin:
 
         return subfig
 
+    def _arrange_subfigures(self) -> None:
+        """Fill the cells row by row, after the size of the grid has changed.
+
+        Raises:
+            ValueError: If the grid has too few cells.
+        """
+        items = [item for _, item in sorted(self._subfigure_grid.items())]
+        rows, cols = self._subfigure_rows or 0, self._subfigure_cols or 0
+        if len(items) > rows * cols:
+            raise ValueError(
+                f"{len(items)} subfigures do not fit in a grid of {rows}x{cols}."
+            )
+        self._subfigure_grid = {divmod(i, cols): item for i, item in enumerate(items)}
+
     def _render_axis_in_groupplot(
         self, axis: Axis2D, output_unit: str | None = None
     ) -> str:
