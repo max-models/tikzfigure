@@ -59,11 +59,11 @@ class RawTikz:
             raise TypeError(f"RawTikz.copy() got unexpected override(s): {invalid}")
         return clone
 
-    def __repr__(self) -> str:
-        """The class name and the arguments that are set, on one line."""
-        return object_repr(self)
-
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RawTikz):
             return NotImplemented
         return self.to_dict() == other.to_dict()
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
