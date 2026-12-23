@@ -78,12 +78,7 @@ def unneeded_labels(code: str, document: Document) -> set[str]:
 
 
 def print_needed_labels(code: str, document: Document) -> str:
-    """Turn marked *code* into TikZ code, without the labels nothing refers to.
-
-    The code of a subfigure stays marked, for the figure around it to decide.
-    """
-    if _marking.get():
-        return code
+    """Turn marked *code* into TikZ code, without the labels nothing refers to."""
     unneeded = unneeded_labels(code, document)
     return _MARKED.sub(
         lambda match: "" if match[1] in unneeded else f" ({match[1]})", code
