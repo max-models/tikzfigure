@@ -1,9 +1,13 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.coordinate import Coordinate
 from tikzfigure.core.node import Node
 from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.path import TikzPath
+from tikzfigure.core.placement import Place, set_place
+
+if TYPE_CHECKING:
+    from tikzfigure.core.figure import TikzFigure
 
 
 class Tikzlayer:
@@ -28,10 +32,6 @@ class Tikzlayer:
         """
         self.label: int | str = label
         self.items: list[Any] = []
-
-    def __repr__(self) -> str:
-        """The class name and the arguments that are set, on one line."""
-        return object_repr(self)
 
     def add(self, item: Any) -> None:
         """Append a TikZ object to this layer.
@@ -124,6 +124,10 @@ class Tikzlayer:
         """
         return self._get_items_by_type(TikzPath)
 
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
+
 
 class LayerCollection:
     """An ordered collection of :class:`Tikzlayer` objects.
@@ -138,8 +142,13 @@ class LayerCollection:
         num_layers: Number of layers currently in the collection.
     """
 
-    def __init__(self) -> None:
-        """Initialize an empty LayerCollection."""
+    def __init__(self, figure: "TikzFigure | None" = None) -> None:
+        """Initialize an empty LayerCollection.
+
+        Args:
+            figure: The figure that the layers belong to.
+        """
+        self._figure = figure
         self._layers: dict[int | str, Tikzlayer] = {}
 
     def add_layer(self, layer: int | str) -> None:
@@ -176,6 +185,8 @@ class LayerCollection:
         else:
             self.add_layer(layer)
             self._layers[layer].add(item)
+        if self._figure is not None:
+            set_place(item, Place(self._figure, layer=layer))
 
         if verbose:
             print(f"Added {item} to layer {layer}, {self._layers[layer] =}")

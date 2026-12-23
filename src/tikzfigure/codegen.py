@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.circle import Circle
 from tikzfigure.core.coordinate import Coordinate, TikzCoordinate
+from tikzfigure.core.layer import LayerCollection
 from tikzfigure.core.loop import Loop
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
@@ -192,6 +193,8 @@ class _FigureCodegen:
         from tikzfigure.core.figure import TikzFigure
 
         scratch = TikzFigure()
+        # Without a figure, so that the referenced nodes keep the place they have.
+        scratch._layers = LayerCollection()
         for node in referenced or []:
             scratch.layers.add_item(item=node, layer=0)
         try:

@@ -17,6 +17,7 @@ from tikzfigure.options import OptionInput
 
 if TYPE_CHECKING:
     from tikzfigure.core.path_builder import NodePathBuilder
+    from tikzfigure.core.placement import Place
 
 
 class Node(TikzObject):
@@ -269,6 +270,7 @@ class Node(TikzObject):
 
         self._content = content
         self._user_supplied_label = label != ""
+        self._place: Place | None = None  # set when the node is added to a figure
         super().__init__(
             label=label,
             comment=comment,
@@ -413,6 +415,110 @@ class Node(TikzObject):
         from tikzfigure.core.path_builder import NodePathBuilder
 
         return NodePathBuilder(self).to(target, options=options, **kwargs)
+
+    def _add_beside(self, direction: str, kwargs: dict[str, Any]) -> "Node":
+        """Add a node relative to this one, where this one is."""
+        positions = {"x", "y", "z", "right_of", "left_of", "above_of", "below_of"}
+        if given := sorted(positions & kwargs.keys()):
+            raise ValueError(
+                f"{direction}() sets the position of the new node, so it does not "
+                f"take {', '.join(given)}."
+            )
+        if self._place is None:
+            raise ValueError(
+                f"{direction}() needs a node that is in a figure: "
+                "add this one first, with add_node() or add()."
+            )
+        if not self.label:
+            if self._place.figure is None:
+                raise ValueError(
+                    f"{direction}() needs a node with a label, or one in a figure."
+                )
+            self._place.figure._assign_auto_node_label(self)
+        if self._place.figure is not None:
+            # a label such as "node0" given in a scope is not counted yet
+            self._place.figure._sync_node_counter_from_label(self.label)
+        return self._place.add_node(**{direction: self.label}, **kwargs)
+
+    def right_of(self, **kwargs: Any) -> "Node":
+        """Add a node to the right of this one, to the same figure.
+
+        ``a.right_of(content="B")`` is short for
+        ``fig.add_node(content="B", right_of=a.label)``. The new node goes into
+        the scope, loop or layer of this node, and ``node_distance`` sets the
+        distance between the two centres (1 cm by default).
+
+        Args:
+            **kwargs: The options of :meth:`TikzFigure.add_node`, without a
+                position.
+
+        Returns:
+            The new :class:`Node`.
+
+        Raises:
+            ValueError: If this node is in no figure, or a position is given.
+        """
+        return self._add_beside("right_of", kwargs)
+
+    def left_of(self, **kwargs: Any) -> "Node":
+        """Add a node to the left of this one, to the same figure.
+
+        ``a.left_of(content="B")`` is short for
+        ``fig.add_node(content="B", left_of=a.label)``. The new node goes into
+        the scope, loop or layer of this node, and ``node_distance`` sets the
+        distance between the two centres (1 cm by default).
+
+        Args:
+            **kwargs: The options of :meth:`TikzFigure.add_node`, without a
+                position.
+
+        Returns:
+            The new :class:`Node`.
+
+        Raises:
+            ValueError: If this node is in no figure, or a position is given.
+        """
+        return self._add_beside("left_of", kwargs)
+
+    def above_of(self, **kwargs: Any) -> "Node":
+        """Add a node above this one, to the same figure.
+
+        ``a.above_of(content="B")`` is short for
+        ``fig.add_node(content="B", above_of=a.label)``. The new node goes into
+        the scope, loop or layer of this node, and ``node_distance`` sets the
+        distance between the two centres (1 cm by default).
+
+        Args:
+            **kwargs: The options of :meth:`TikzFigure.add_node`, without a
+                position.
+
+        Returns:
+            The new :class:`Node`.
+
+        Raises:
+            ValueError: If this node is in no figure, or a position is given.
+        """
+        return self._add_beside("above_of", kwargs)
+
+    def below_of(self, **kwargs: Any) -> "Node":
+        """Add a node below this one, to the same figure.
+
+        ``a.below_of(content="B")`` is short for
+        ``fig.add_node(content="B", below_of=a.label)``. The new node goes into
+        the scope, loop or layer of this node, and ``node_distance`` sets the
+        distance between the two centres (1 cm by default).
+
+        Args:
+            **kwargs: The options of :meth:`TikzFigure.add_node`, without a
+                position.
+
+        Returns:
+            The new :class:`Node`.
+
+        Raises:
+            ValueError: If this node is in no figure, or a position is given.
+        """
+        return self._add_beside("below_of", kwargs)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Generate the TikZ ``\\node`` command for this node.

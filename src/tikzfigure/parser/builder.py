@@ -250,7 +250,7 @@ class _Sink:
 
     def add(self, item: Any) -> None:
         if self.container is not None:
-            self.container.items.append(item)
+            self.container._append(item)
         else:
             self.figure.layers.add_item(item=item, layer=self.layer)
 

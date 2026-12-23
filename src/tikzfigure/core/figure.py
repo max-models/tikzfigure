@@ -1042,7 +1042,7 @@ class TikzFigure(
         )
         self._attach_container_callbacks(loop_obj)
         if active_container is not None:
-            active_container.items.append(loop_obj)
+            active_container._append(loop_obj)
         else:
             self.layers.add_item(item=loop_obj, layer=layer, verbose=verbose)
         return loop_obj
@@ -1074,7 +1074,7 @@ class TikzFigure(
         )
         self._attach_container_callbacks(scope_obj)
         if active_container is not None:
-            active_container.items.append(scope_obj)
+            active_container._append(scope_obj)
         else:
             self.layers.add_item(item=scope_obj, layer=layer, verbose=verbose)
         return scope_obj
@@ -1143,7 +1143,7 @@ class TikzFigure(
         self._document_setup: str | None = document_setup
         # Initialize lists to hold Node and Path objects
         # TODO: nodes, paths, layers should have @property and @setter methods
-        self._layers: LayerCollection = LayerCollection()
+        self._layers: LayerCollection = LayerCollection(figure=self)
         self._variables: list[Variable] = []
         self._declared_functions: list[DeclaredFunction] = []
         self._colors: list[tuple[str, Color]] = []

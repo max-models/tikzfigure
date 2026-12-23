@@ -10,6 +10,7 @@ from tikzfigure.core.figure_paths import FigurePathMixin
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
+from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
@@ -21,7 +22,7 @@ from tikzfigure.core.spy import (
 from tikzfigure.options import OptionInput
 
 
-class Scope(FigurePathMixin, TikzObject):
+class Scope(ItemContainer, FigurePathMixin, TikzObject):
     """A TikZ ``scope`` block with local options and nested content."""
 
     def _container_layer(self) -> int:
@@ -34,11 +35,11 @@ class Scope(FigurePathMixin, TikzObject):
                     "When passing an existing Node to add_node(), do not also provide node-construction arguments."
                 )
             node = args[0]
-            self._items.append(node)
+            self._append(node)
             return node
         kwargs.setdefault("layer", self._container_layer())
         node = Node(*args, **kwargs)
-        self._items.append(node)
+        self._append(node)
         return node
 
     node = add_node
@@ -61,14 +62,14 @@ class Scope(FigurePathMixin, TikzObject):
             layer=self._container_layer(),
             comment=comment,
         )
-        self._items.append(coord)
+        self._append(coord)
         return coord
 
     coordinate = add_coordinate
 
     def add_raw(self, tikz_code: str) -> RawTikz:
         raw = RawTikz(tikz_code)
-        self._items.append(raw)
+        self._append(raw)
         return raw
 
     raw = add_raw
@@ -101,7 +102,7 @@ class Scope(FigurePathMixin, TikzObject):
             layer=self._container_layer(),
             **kwargs,
         )
-        self._items.append(plot)
+        self._append(plot)
         return plot
 
     plot = add_plot
@@ -155,7 +156,7 @@ class Scope(FigurePathMixin, TikzObject):
             options=spy_options,
             **spy_kwargs,
         )
-        self._items.append(spy)
+        self._append(spy)
         return spy
 
     spy = add_spy
@@ -213,7 +214,7 @@ class Scope(FigurePathMixin, TikzObject):
             library_loader=self._library_loader,
             **scope_kwargs,
         )
-        self._items.append(scope)
+        self._append(scope)
         return scope
 
     spy_scope = add_spy_scope
@@ -236,7 +237,7 @@ class Scope(FigurePathMixin, TikzObject):
             enter_callback=self._enter_callback,
             exit_callback=self._exit_callback,
         )
-        self._items.append(loop)
+        self._append(loop)
         return loop
 
     loop = add_loop
@@ -257,7 +258,7 @@ class Scope(FigurePathMixin, TikzObject):
         )
         scope._enter_callback = self._enter_callback
         scope._exit_callback = self._exit_callback
-        self._items.append(scope)
+        self._append(scope)
         return scope
 
     scope = add_scope
@@ -384,7 +385,7 @@ class Scope(FigurePathMixin, TikzObject):
             layer=resolved_layer,
             **kwargs,
         )
-        self._items.append(path)
+        self._append(path)
         if verbose:
             print(f"Added {path} to scope")
         return path
@@ -397,7 +398,8 @@ class Scope(FigurePathMixin, TikzObject):
         """
         if not isinstance(items, list | tuple):
             items = [items]
-        self._items.extend(items)
+        for item in items:
+            self._append(item)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         options = self.tikz_options(output_unit)
@@ -442,30 +444,26 @@ class Scope(FigurePathMixin, TikzObject):
             item_type = item_data.get("type")
             if item_type == "Node":
                 node = Node.from_dict(item_data)
-                scope._items.append(node)
+                scope._append(node)
                 if node.label is not None:
                     local_lookup[node.label] = node
             elif item_type == "Coordinate":
                 coord = Coordinate.from_dict(item_data)
-                scope._items.append(coord)
+                scope._append(coord)
                 if coord.label:
                     local_lookup[coord.label] = coord
             elif item_type == "Path":
-                scope._items.append(
-                    TikzPath.from_dict(item_data, node_lookup=local_lookup)
-                )
+                scope._append(TikzPath.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Loop":
-                scope._items.append(Loop.from_dict(item_data, node_lookup=local_lookup))
+                scope._append(Loop.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Scope":
-                scope._items.append(
-                    Scope.from_dict(item_data, node_lookup=local_lookup)
-                )
+                scope._append(Scope.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Spy":
-                scope._items.append(Spy.from_dict(item_data, node_lookup=local_lookup))
+                scope._append(Spy.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "TikzPlot":
-                scope._items.append(TikzPlot.from_dict(item_data))
+                scope._append(TikzPlot.from_dict(item_data))
             elif item_type == "RawTikz":
-                scope._items.append(RawTikz.from_dict(item_data))
+                scope._append(RawTikz.from_dict(item_data))
         return scope
 
     def copy(self, **overrides: Any) -> Scope:
