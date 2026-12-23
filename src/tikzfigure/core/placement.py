@@ -68,6 +68,34 @@ class ItemContainer:
         for item in self._items:
             set_place(item, Place(self._figure, self))  # type: ignore[arg-type]
 
+    def _referenced_nodes(self) -> dict[str, Any]:
+        """The nodes that paths and spies in here use, by label, also outside ones."""
+        from tikzfigure.core.coordinate import Coordinate
+        from tikzfigure.core.node import Node
+        from tikzfigure.core.path import TikzPath
+        from tikzfigure.core.spy import Spy
+
+        nodes: dict[str, Any] = {}
+        for item in self._items:
+            if isinstance(item, ItemContainer):
+                nodes.update(item._referenced_nodes())
+                continue
+            targets: list[Any] = []
+            if isinstance(item, TikzPath):
+                targets = item._nodes
+            elif isinstance(item, Spy):
+                targets = [item._on, item._at]
+            for node in targets:
+                if isinstance(node, (Node, Coordinate)) and node.label:
+                    nodes[node.label] = node
+        return nodes
+
+    def _restore_from_check_dict(self, d: dict[str, Any]) -> Any:
+        # the nodes in here are built anew, the ones outside stay the same
+        return type(self).from_dict(  # type: ignore[attr-defined]
+            d, node_lookup=self._referenced_nodes()
+        )
+
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
         self._set_places()  # a node does not keep its place, see Node.__getstate__
