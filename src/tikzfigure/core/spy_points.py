@@ -61,6 +61,10 @@ def axis_body() -> Iterator[None]:
         _in_axis.reset(token)
 
 
+def _uses(code: str, macro: str) -> bool:
+    return re.search(rf"{re.escape(macro)}(?![A-Za-z])", code) is not None
+
+
 @contextmanager
 def loop_body(variable: str, values: str) -> Iterator[None]:
     """Tell the spies that are rendered here the variables of the loop around them.
@@ -91,10 +95,6 @@ def check_spy_scope(options: str) -> None:
             "A 3D figure cannot have a spy scope inside: pgfplots draws its nodes "
             "after the scope. Use spy() and configure_spy_scope() of the figure."
         )
-
-
-def _uses(code: str, macro: str) -> bool:
-    return re.search(rf"{re.escape(macro)}(?![A-Za-z])", code) is not None
 
 
 def _is_point(position: str) -> bool:
