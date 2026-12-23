@@ -149,12 +149,13 @@ class FigureRenderMixin:
                 num_tabs += 1
         return tikz_script_new
 
-    def generate_tikz(
+    def _render_tikz(
         self,
         use_layers: bool = True,
         skip_header: bool = False,
         verbose: bool = False,
         output_unit: str | None = None,
+        figure_environment: bool = True,
     ) -> str:
         tikz_script = ""
         if not skip_header:
@@ -308,7 +309,7 @@ class FigureRenderMixin:
 
             subfig_tikz += "\\end{tikzpicture}"
             tikz_script = subfig_tikz
-        elif self._description or self._label:
+        elif figure_environment and (self._description or self._label):
             figure_env = "\\begin{figure}\n" + tikz_script + "\n"
             if self._label:
                 figure_env += f"{TAB}\\label{{{self._label}}}\n"
@@ -318,16 +319,35 @@ class FigureRenderMixin:
         tikz_script = tikz_script.replace(r"% {\end foreach}", "")
         return tikz_script
 
+    def generate_tikz(
+        self,
+        use_layers: bool = True,
+        skip_header: bool = False,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
+        """The TikZ code of the figure, to include in a document.
+
+        A figure with a label or a description is in a ``figure`` environment.
+        """
+        return self._render_tikz(use_layers, skip_header, verbose, output_unit)
+
     def generate_standalone(
         self,
         skip_header: bool = False,
         verbose: bool = False,
         output_unit: str | None = None,
     ) -> str:
-        tikz_code = self.generate_tikz(
+        """A complete LaTeX document with only this figure.
+
+        The label is left out: the ``standalone`` class has no ``figure``
+        environment, and nothing in the document refers to it.
+        """
+        tikz_code = self._render_tikz(
             skip_header=skip_header,
             verbose=verbose,
             output_unit=output_unit,
+            figure_environment=False,
         )
 
         packages = self._extra_packages or []
