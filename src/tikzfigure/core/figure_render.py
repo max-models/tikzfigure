@@ -289,6 +289,8 @@ class FigureRenderMixin:
                 "\\csname pgf@savelayers\\endcsname\n"
                 f"{code}\\csname pgf@restorelayers\\endcsname\n"
             )
+        else:  # without a spy scope after all, what is drawn is on the main layer now
+            code += "\\pgfsetlayers{main}\n"
         return self._declare_layers(names) + code
 
     def _render_subfigure_axes(self, output_unit: str | None = None) -> str:
