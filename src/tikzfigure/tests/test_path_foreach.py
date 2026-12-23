@@ -2,6 +2,7 @@
 
 import json
 import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -75,7 +76,9 @@ def test_node_of_a_segment() -> None:
         ([TikzDimension(1, "cm")], "1cm"),
         (np.array([1, 2]), "1,2"),
         (["a,b", "c"], "{a,b},c"),
-        (["{a,b}", "(1,2)"], "{a,b},(1,2)"),
+        (["{a,b}", "(1,2)"], "{a,b},{(1,2)}"),
+        (["{a},b", "(a),b"], "{{a},b},{(a),b}"),
+        (["", " a "], "{},a"),
     ],
     ids=str,
 )
@@ -113,6 +116,7 @@ def test_no_loop(foreach, error: type[Exception]) -> None:
     [
         ((r"2*\x", -1), r"(2*\x, -1)"),
         ((r"sin(\x)", r"min(\x,1)"), r"({sin(\x)}, {min(\x,1)})"),
+        ((r"{1,2,3}[\x]", 0), r"({{1,2,3}[\x]}, 0)"),
         ((1, 2, 3), "(1, 2, 3)"),
         ([1, 2], "(1, 2)"),
         (TikzCoordinate(1, 2), "(1, 2)"),
@@ -150,6 +154,22 @@ def test_position_between_two_points() -> None:
     segment = {"connector": "--", "node": {"content": "A", "at": (1, 1)}}
     with pytest.raises(ValueError, match="'connector': 'node'"):
         TikzFigure().draw([(0, 0), (1, 0)], segment_options=[segment])
+
+
+def test_foreach_of_a_segment() -> None:
+    with pytest.raises(ValueError, match="not to a segment"):
+        path = Node(0, 0, label="a").to(Node(1, 0, label="b"), foreach={"x": [1]})
+        TikzFigure().draw(path)
+
+
+def test_option_is_a_reference() -> None:
+    fig = TikzFigure()
+    fig.draw([(0, 0), (1, 1)], layer=1)
+    fig.add_node(0, 0, label="a")
+    node = {"connector": "node", "right_of": "a"}
+    fig.draw([(0, 0)], segment_options=[node], layer=1)
+    code = fig.generate_tikz()
+    assert code.index(r"\node (a)") < code.index("right of=a")
 
 
 def test_output_unit() -> None:
@@ -200,6 +220,58 @@ def test_position_is_a_reference() -> None:
     code = fig.generate_tikz()
     assert r"\node (node0)" in code and "node1" not in code
     assert code.index(r"\node (node0)") < code.index("node at (node0)")
+
+
+def drawn_words(path: Path, **node) -> list[tuple[str, int, int]]:
+    """The words on the page, with their places in mm from node A."""
+    pymupdf = pytest.importorskip("pymupdf")
+    fig = TikzFigure()
+    fig.usetikzlibrary("calc")
+    a = fig.add_node(0, 0, label="a", content="A")
+    b = fig.add_node(4, 0, label="b", content="B")
+    fig.draw(a.to(b).node(**node))
+    fig.compile_pdf(path)
+    with pymupdf.open(path) as pdf:
+        words = [
+            (word[4], (word[0] + word[2]) / 2, (word[1] + word[3]) / 2)
+            for word in pdf[0].get_text("words")
+        ]
+    (_, x0, y0) = next(word for word in words if word[0] == "A")
+    mm = 25.4 / 72
+    return sorted((w, round((x - x0) * mm), round((y0 - y) * mm)) for w, x, y in words)
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
+@pytest.mark.parametrize(
+    "at, places",
+    [
+        (r"$(a)!\x/4!(b)$", [(10, 0), (20, 0)]),
+        (r"$(a)+(\x,\x)$", [(10, 10), (20, 20)]),
+        (r"(b |- 0,\x)", [(40, 10), (40, 20)]),
+        (r"([yshift=\x cm]a.center)", [(0, 10), (0, 20)]),
+        ((r"\x", r"max(\x,2)"), [(10, 20), (20, 20)]),
+        ((r"{1,3}[\x-1]", 1), [(10, 10), (30, 10)]),
+    ],
+    ids=str,
+)
+def test_positions_are_drawn(at, places, tmp_path) -> None:
+    words = drawn_words(tmp_path / "a.pdf", content=r"\x", at=at, foreach={"x": [1, 2]})
+    for number, (x, y) in enumerate(places, start=1):
+        assert any(
+            word == str(number) and abs(x - x1) <= 1 and abs(y - y1) <= 1
+            for word, x1, y1 in words
+        ), words
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
+def test_each_value_is_one_node(tmp_path) -> None:
+    values = ["(a),b", "{c},d", "(1,2),(3,4)", "{e,f}", "(5,6)", "g"]
+    words = drawn_words(tmp_path / "a.pdf", content=r"\x", foreach={"x": values})
+    assert sorted(word for word, _, _ in words) == sorted(
+        ["A", "B", "(a),b", "c,d", "(1,2),(3,4)", "e,f", "(5,6)", "g"]
+    )
 
 
 @pytest.mark.latex

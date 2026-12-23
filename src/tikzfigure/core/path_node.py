@@ -85,12 +85,14 @@ def normalize_segment(segment: Any) -> Any:
     Raises:
         ValueError: If a ``foreach`` has no variable or no values, or a position is
             a node without a label or belongs to a node between two points, where
-            TikZ ignores it.
+            TikZ ignores it. If a segment that is no node has a ``foreach``.
     """
     if not isinstance(segment, Mapping):
         return segment
     if segment.get("connector") == "node":
         return _normalize_node(segment)
+    if "foreach" in segment:
+        raise ValueError("foreach belongs to a node of a path, not to a segment.")
     if "node" in segment:
         spec = segment["node"]
         if isinstance(spec, Mapping) and spec.get("at") is not None:
@@ -128,14 +130,20 @@ def path_node_options(spec: Mapping[str, Any], output_unit: str | None = None) -
 
 
 def _format_loop_value(value: Any) -> str:
-    text = str(value)
-    # a comma ends a value, except in the brackets it starts with
-    return f"{{{text}}}" if "," in text and text[0] not in "{(" else text
+    from tikzfigure.parser.syntax import unbrace_component
+
+    text = str(value).strip()
+    in_braces = unbrace_component(text) != text
+    # a comma would end the value, and an empty one would be no value
+    return f"{{{text}}}" if not text or ("," in text and not in_braces) else text
 
 
-def _format_position(at: str | Iterable[Any], output_unit: str | None) -> str:
+def _format_position(
+    at: str | Iterable[Any], output_unit: str | None, in_loop: bool
+) -> str:
     if isinstance(at, str):
-        return at
+        # foreach reads a position up to the first closing bracket
+        return f"{{{at}}}" if in_loop and ")" in at[:-1] else at
     components = [_format(value, output_unit) for value in at]
     # a bracket or comma would end the component
     braced = [f"{{{c}}}" if re.search(r"[(),]", c) else c for c in components]
@@ -166,5 +174,6 @@ def format_path_node(
     if options := path_node_options(spec, output_unit):
         code += f" [{options}]" if spec.get("foreach") else f"[{options}]"
     if spec.get("at") is not None:
-        code += f" at {_format_position(spec['at'], output_unit)}"
+        in_loop = bool(spec.get("foreach"))
+        code += f" at {_format_position(spec['at'], output_unit, in_loop)}"
     return f"{code} {{{spec.get('content', '')}}}"
