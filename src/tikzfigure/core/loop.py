@@ -466,6 +466,15 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
             **kwargs,
         )
 
+    def wrap(self, body: str) -> str:
+        """TikZ code repeated over the values of this loop.
+
+        Args:
+            body: The code to repeat, ending with a newline.
+        """
+        head = f"\\foreach \\{self.variable} in {{{self._render_values()}}}"
+        return f"{head}{{\n{body}}}% {{\\end foreach}}\n"
+
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Generate the TikZ ``\\foreach`` code for this loop.
 
@@ -473,13 +482,8 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
             A string containing the complete ``\\foreach`` block, including
             all nested items.
         """
-        values_str = self._render_values()
         tikz_body = "".join([item.to_tikz(output_unit) for item in self.items])
-        loop_str = f"\\foreach \\{self.variable} in {{{values_str}}}{{\n{tikz_body}}}% {{\\end foreach}}\n"
-
-        loop_str = self.add_comment(loop_str)
-
-        return loop_str
+        return self.add_comment(self.wrap(tikz_body))
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this loop to a plain dictionary.

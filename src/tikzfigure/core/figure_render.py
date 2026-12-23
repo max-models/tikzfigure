@@ -12,6 +12,7 @@ from tikzfigure.core.automatic_labels import (
     unneeded_labels,
 )
 from tikzfigure.core.axis import Axis2D
+from tikzfigure.core.axis_range import render_axis_range
 from tikzfigure.core.constants import TAB
 from tikzfigure.core.latex_packages import find_requirements
 from tikzfigure.core.layer import Tikzlayer
@@ -199,6 +200,10 @@ class FigureRenderMixin:
         grid = [GRID_LAYER] if self._grid else []
         return grid + [str(key) for key in sorted(keys, key=layer_order)]
 
+    def _items(self) -> list[Any]:
+        """The objects of the figure, from all layers."""
+        return [item for layer in self.layers.layers.values() for item in layer.items]
+
     def _render_content(
         self,
         use_layers: bool,
@@ -275,9 +280,17 @@ class FigureRenderMixin:
 
         tikz_script += self._render_definitions(output_unit)
 
+        layers = self._layer_names() if use_layers else []
+        content = self._render_content(bool(layers), verbose, output_unit)
+        axis_range = ""
+        if self.ndim == 3 and content.strip() and "\\addplot" not in content:
+            axis_range = render_axis_range(self._items(), output_unit)
+
         if self.ndim == 3:
             tikz_script += "\\begin{axis}[\n"
             tikz_script += "view={20}{30},\n"
+            if axis_range and not self._grid:  # the grid is larger than the axis
+                tikz_script += "clip=false,\n"
             if self._show_axes:
                 tikz_script += "axis lines=center,\n"
                 tikz_script += "xlabel={$x$},\n"
@@ -287,14 +300,14 @@ class FigureRenderMixin:
             else:
                 tikz_script += "hide axis\n"
             tikz_script += f"{TAB}]\n"
+            tikz_script += axis_range
 
-        layers = self._layer_names() if use_layers else []
         if layers:
             tikz_script += "% Define the layers library\n"
             for name in layers:
                 tikz_script += f"\\pgfdeclarelayer{{{name}}}\n"
             tikz_script += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
-        tikz_script += self._render_content(bool(layers), verbose, output_unit)
+        tikz_script += content
 
         if self.ndim == 3:
             tikz_script += "\\end{axis}\n"
