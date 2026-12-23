@@ -5,6 +5,7 @@ from tikzfigure.core.constants import TAB
 from tikzfigure.core.coordinate import Coordinate, TikzCoordinate
 from tikzfigure.core.node import Node
 from tikzfigure.core.path_builder import SegmentOption
+from tikzfigure.core.path_node import format_path_node, normalize_segment
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.core.types import _Option
 from tikzfigure.math import Expr
@@ -74,10 +75,17 @@ class TikzPath(TikzObject):
                   the two waypoints.  Defaults to ``"to"``; other accepted
                   values are ``"--"``, ``".."``, ``"|-"``, ``"-|"``,
                   ``"sin"``, ``"cos"``, and ``"arc"``.  ``"to"`` and
-                  ``"arc"`` support bracket options.
+                  ``"arc"`` support bracket options.  With ``"node"`` the
+                  entry is a node itself, after the waypoint before it, and
+                  consumes no waypoint. It has the keys of ``"node"`` below, and
+                  ``"at"``, its position: a tuple, a node or a string such as
+                  ``"a.north"``.
                 * ``"node"`` — an inline node placed along the segment.
                   Either a raw string suffix (e.g. ``"[above] {text}"``)
                   or a dict with a ``"content"`` key and node-option keys.
+                  ``"foreach"`` repeats it, as in
+                  ``{"x": [1, 2, 3]}``, and ``\\x`` can be used in all its keys;
+                  several variables give nested loops.
                 * ``"options"`` — list of flag-style TikZ options for ``to``.
                 * Any other key is a keyword-style TikZ option for ``to``
                   (underscores become spaces).
@@ -93,7 +101,11 @@ class TikzPath(TikzObject):
         self._cycle = cycle
         self._center = center
         self._node_anchors = node_anchors
-        self._segment_options = segment_options
+        self._segment_options = (
+            None
+            if segment_options is None
+            else [normalize_segment(segment) for segment in segment_options]
+        )
         self._tikz_command = tikz_command
 
         super().__init__(
@@ -168,44 +180,6 @@ class TikzPath(TikzObject):
                 continue
             parts.append(f"{k.replace('_', ' ')}={_fmt(v)}")
         return ", ".join(parts)
-
-    @staticmethod
-    def _format_path_node(node_spec: dict | str) -> str:
-        """Render a mid-path inline node specification.
-
-        In TikZ, nodes can be placed along a path segment::
-
-            \\draw (A) to node[above] {label} (B);
-
-        Args:
-            node_spec: Either a raw suffix string such as ``"[above] {text}"``
-                (prepended with ``node`` verbatim), or a dict with a
-                ``"content"`` key for the node text, an optional
-                ``"options"`` key for flag-style node options, and any
-                further keyword keys for TikZ node options.  Boolean values
-                of ``True`` are treated as flag-style options.
-
-        Returns:
-            A ``node[...] {content}`` string fragment for insertion into a
-            path command.
-        """
-        if isinstance(node_spec, str):
-            return f"node{node_spec}"
-        content = node_spec.get("content", "")
-        flag_opts: list[str] = [str(opt) for opt in node_spec.get("options", [])]
-        kw_parts: list[str] = []
-        for k, v in node_spec.items():
-            if k in ("content", "options"):
-                continue
-            if v is True:
-                flag_opts.append(k.replace("_", " "))
-            else:
-                kw_parts.append(f"{k.replace('_', ' ')}={v}")
-        all_opts = flag_opts + kw_parts
-        opts_str = ", ".join(all_opts)
-        if opts_str:
-            return f"node[{opts_str}] {{{content}}}"
-        return f"node {{{content}}}"
 
     def tikz_options(self, output_unit: str | None = None) -> str:
         """Render all options as a single TikZ option string.
@@ -305,6 +279,11 @@ class TikzPath(TikzObject):
                 if isinstance(seg, dict):
                     connector = seg.get("connector", "to")
 
+                if connector == "node":
+                    assert isinstance(seg, dict)
+                    parts.append(format_path_node(seg, output_unit))
+                    continue
+
                 if seg is not None and connector in self._BRACKET_CONNECTORS:
                     opts_str = self._format_segment_opts(seg, output_unit)
                     parts.append(f"{connector}[{opts_str}]" if opts_str else connector)
@@ -312,7 +291,7 @@ class TikzPath(TikzObject):
                     parts.append(connector)
 
                 if isinstance(seg, dict) and "node" in seg:
-                    parts.append(self._format_path_node(seg["node"]))
+                    parts.append(format_path_node(seg["node"], output_unit))
 
                 if connector != "arc":
                     if next_label_index >= len(label_list):

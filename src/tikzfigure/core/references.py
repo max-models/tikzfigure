@@ -10,6 +10,7 @@ from tikzfigure.core.fit import Fit
 from tikzfigure.core.matrix import Matrix, MatrixLibrary
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
+from tikzfigure.core.path_node import path_node_options, path_nodes
 from tikzfigure.core.spy import Spy
 
 # ``right of=a``, and ``right=2cm of a`` of the positioning library
@@ -73,11 +74,16 @@ def references(item: Any) -> list[Node | Coordinate | str]:
 
     Raw TikZ and the text of a node are not searched.
     """
+    found: list[Node | Coordinate | str] = []
     if isinstance(item, TikzPath):
-        return [node for node in item.nodes if isinstance(node, (Node, Coordinate))]
+        found += [n for n in item.nodes if isinstance(n, (Node, Coordinate))]
+        for spec in path_nodes(item.segment_options or []):
+            found += _names_in_options(path_node_options(spec))
+            if isinstance(spec.get("at"), str):
+                found += names_in_position(spec["at"])
+        return found
     if isinstance(item, Coordinate):
         return [*names_in_position(item.at or "")]
-    found: list[Node | Coordinate | str] = []
     if isinstance(item, Spy):
         for target in (item.on, item.at):
             if isinstance(target, (Node, Coordinate)):
