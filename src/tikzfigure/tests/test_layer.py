@@ -5,7 +5,7 @@ import shutil
 import pytest
 
 from tikzfigure import TikzFigure
-from tikzfigure.core.layer import LayerCollection, Tikzlayer
+from tikzfigure.core.layer import LayerCollection, NodeLayers, Tikzlayer
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
 
@@ -86,15 +86,16 @@ class TestTikzlayer:
     def test_get_reqs(self):
         """Test getting layer requirements (nodes from other layers)."""
         layer1 = Tikzlayer(label=1)
-        node1 = Node(x=0, y=0, label="node1", layer=0)
-        node2 = Node(x=1, y=1, label="node2", layer=1)
+        layer0 = Tikzlayer(label=0)
+        node1 = Node(x=0, y=0, label="node1")
+        node2 = Node(x=1, y=1, label="node2")
         path = TikzPath(nodes=[node1, node2], label="path1")
 
+        layer0.add(node1)
+        layer1.add(node2)
         layer1.add(path)
-        reqs = layer1.get_reqs()
 
-        assert 0 in reqs
-        assert 1 not in reqs
+        assert layer1.get_reqs(NodeLayers([layer0, layer1])) == {0}
 
     def test_generate_tikz(self):
         """Test TikZ code generation."""
