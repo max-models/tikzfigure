@@ -15,6 +15,7 @@ class FigureLayoutMixin:
     GROUPPLOT_HORIZONTAL_SEP_CM = 1.5
     GROUPPLOT_VERTICAL_SEP_CM = 2.0
 
+    declared_functions: Any
     _subfigure_rows: int | None
     _subfigure_cols: int | None
     _subfigure_position: int
@@ -174,8 +175,8 @@ class FigureLayoutMixin:
         result += "\\end{groupplot}\n"
         return result
 
-    @staticmethod
     def _render_subfigure(
+        self,
         figure: TikzFigure,
         shift: str,
         use_layers: bool = True,
@@ -184,7 +185,8 @@ class FigureLayoutMixin:
     ) -> str:
         """A whole figure as a scope, which keeps what it defines to itself."""
         options = ",\n".join([shift, *figure._figure_options(output_unit)])
-        content = figure._render_definitions(output_unit)
+        declared = [function.name for function in self.declared_functions]
+        content = figure._render_definitions(output_unit, declared)
         content += figure._render_content(
             use_layers and bool(figure._layer_names()), verbose, output_unit
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 from importlib.metadata import version
 from typing import Any
 
@@ -160,12 +161,22 @@ class FigureRenderMixin:
     ) -> str:
         raise NotImplementedError
 
-    def _render_definitions(self, output_unit: str | None = None) -> str:
-        """The variables, functions and colours of the figure."""
+    def _render_definitions(
+        self, output_unit: str | None = None, declared: Collection[str] = ()
+    ) -> str:
+        """The variables, functions and colours of the figure.
+
+        Args:
+            output_unit: Unit to convert the lengths to.
+            declared: Functions that the picture around it has declared.
+        """
         code = ""
         for variable in self.variables:
             code += f"\\pgfmathsetmacro{{\\{variable.label}}}{{{variable.value}}}\n"
         for function in self.declared_functions:
+            if function.name in declared:  # PGF refuses to declare a name twice
+                name = f"pgfmath@function@{function.name}"
+                code += f"\\expandafter\\let\\csname {name}\\endcsname\\relax\n"
             code += function.to_tikz(output_unit)
         for name, color in self.colors:
             code += f"\\colorlet{{{name}}}{{{color.color_spec}}}\n"

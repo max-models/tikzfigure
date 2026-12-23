@@ -92,6 +92,27 @@ def test_each_subfigure_keeps_its_definitions(tmp_path) -> None:
 
 @pytest.mark.latex
 @pdflatex
+def test_a_subfigure_can_redefine_a_name_of_the_figure(tmp_path) -> None:
+    fig, own, other = two_subfigures()
+    for figure, number, color in [(fig, 3, "blue"), (own, 1, "red")]:
+        figure.colorlet("mine", color)
+        figure.add_variable("v", number)
+        figure.declare_function("f", "x", rf"{number}*\x")
+        figure.add_style("big", text=color)
+    for name, sub in [("own", own), ("other", other)]:
+        sub.add_node(0, 0, content=f"O{name}", text="mine")
+        sub.add_node(r"\v", 1, content=f"V{name}", options=["big"])
+        sub.add_node("f(1)", 2, content=f"F{name}")
+    words = drawn(fig, tmp_path / "a.pdf")
+    for name, number, color in [("own", 1, RED), ("other", 3, BLUE)]:
+        origin = words[f"O{name}"]
+        assert origin.color == words[f"V{name}"].color == color
+        for word in (words[f"V{name}"], words[f"F{name}"]):
+            assert word.x - origin.x == pytest.approx(number, abs=0.05)
+
+
+@pytest.mark.latex
+@pdflatex
 @pytest.mark.parametrize("node_layer", [0, 2])
 def test_paths_go_to_the_nodes_of_their_figure(node_layer, tmp_path) -> None:
     fig, *subfigures = two_subfigures()
@@ -186,6 +207,32 @@ def test_one_layer_needs_no_declaration() -> None:
 
 
 def test_output_unit() -> None:
-    fig, sub = grid_with_axis()
+    fig, sub = two_subfigures()[:2]
     sub.add_node(TikzDimension(1, "cm"), 0, content="A")
-    assert r"\node at ({10mm}, {0}) {A};" in fig.generate_tikz(output_unit="mm")
+    grid = TikzFigure(rows=1, cols=2)
+    for width, axis in enumerate(
+        [sub.axis2d(), sub.subfigure_axis(), grid.subfigure_axis()], start=2
+    ):
+        axis.add_plot([0, 1], [0, 1], line_width=TikzDimension(width, "cm"))
+    code = fig.generate_tikz(output_unit="mm")
+    assert r"\node at ({10mm}, {0}) {A};" in code
+    assert "line width=20mm" in code and "line width=30mm" in code
+    assert "line width=40mm" in grid.generate_tikz(output_unit="mm")
+    grid.add_subfigure()
+    assert "line width=40mm" in grid.generate_tikz(output_unit="mm")
+
+
+@pytest.mark.latex
+@pdflatex
+def test_spy(tmp_path) -> None:
+    pymupdf = pytest.importorskip("pymupdf")
+    fig, sub = grid_with_axis()
+    sub.add_node(0, 0, content="SEEN")
+    sub.spy((0, 0), at=(3, 3), size="2cm", magnification=2)
+    fig.compile_pdf(tmp_path / "a.pdf")
+    with pymupdf.open(tmp_path / "a.pdf") as pdf:
+        heights = [
+            word[3] - word[1] for word in pdf[0].get_text("words") if word[4] == "SEEN"
+        ]
+    assert len(heights) == 2
+    assert max(heights) == pytest.approx(2 * min(heights), rel=0.01)
