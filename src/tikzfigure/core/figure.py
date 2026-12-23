@@ -32,7 +32,7 @@ from tikzfigure.core.plot import Plot3D, TikzPlot
 from tikzfigure.core.polygon import Polygon, Square, Triangle
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.rectangle import Rectangle
-from tikzfigure.core.restore import nodes_by_label, restore_nodes
+from tikzfigure.core.restore import nodes_by_label, restore_item, restore_nodes
 from tikzfigure.core.scope import Scope
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.core.spy import (
@@ -1491,72 +1491,9 @@ class TikzFigure(
         # Reconstruct layers in order
         for layer_label, items_data in layers_data.items():
             for item_data in items_data:
-                if isinstance(item_data, (Node, Coordinate)):
-                    fig.layers.add_item(item_data, layer=layer_label)
-                    continue
-                item_type = item_data.get("type")
-                if item_type == "Path":
-                    fig.layers.add_item(
-                        TikzPath.from_dict(item_data, node_lookup=node_lookup),
-                        layer=layer_label,
-                    )
-                elif item_type == "Plot3D":
-                    fig.layers.add_item(Plot3D.from_dict(item_data), layer=layer_label)
-                elif item_type == "TikzPlot":
-                    fig.layers.add_item(
-                        TikzPlot.from_dict(item_data), layer=layer_label
-                    )
-                elif item_type == "Loop":
-                    fig.layers.add_item(
-                        Loop.from_dict(item_data, node_lookup=node_lookup),
-                        layer=layer_label,
-                    )
-                elif item_type == "Scope":
-                    fig.layers.add_item(
-                        Scope.from_dict(item_data, node_lookup=node_lookup),
-                        layer=layer_label,
-                    )
-                elif item_type == "Spy":
-                    fig.layers.add_item(
-                        Spy.from_dict(item_data, node_lookup=node_lookup),
-                        layer=layer_label,
-                    )
-                elif item_type == "RawTikz":
-                    fig.layers.add_item(RawTikz.from_dict(item_data), layer=layer_label)
-                elif item_type == "Arc":
-                    fig.layers.add_item(Arc.from_dict(item_data), layer=layer_label)
-                elif item_type == "Circle":
-                    fig.layers.add_item(Circle.from_dict(item_data), layer=layer_label)
-                elif item_type == "Rectangle":
-                    fig.layers.add_item(
-                        Rectangle.from_dict(item_data), layer=layer_label
-                    )
-                elif item_type == "Ellipse":
-                    fig.layers.add_item(Ellipse.from_dict(item_data), layer=layer_label)
-                elif item_type == "Grid":
-                    fig.layers.add_item(Grid.from_dict(item_data), layer=layer_label)
-                elif item_type == "Parabola":
-                    fig.layers.add_item(
-                        Parabola.from_dict(item_data), layer=layer_label
-                    )
-                elif item_type == "Line":
-                    fig.layers.add_item(Line.from_dict(item_data), layer=layer_label)
-                elif item_type == "Polygon":
-                    fig.layers.add_item(Polygon.from_dict(item_data), layer=layer_label)
-                elif item_type == "Triangle":
-                    fig.layers.add_item(
-                        Triangle.from_dict(item_data), layer=layer_label
-                    )
-                elif item_type == "Square":
-                    fig.layers.add_item(Square.from_dict(item_data), layer=layer_label)
-                elif item_type == "Matrix":
-                    fig.layers.add_item(Matrix.from_dict(item_data), layer=layer_label)
-                elif item_type == "Fit":
-                    fig.layers.add_item(Fit.from_dict(item_data), layer=layer_label)
-                elif item_type == "GanttChart":
-                    fig.layers.add_item(
-                        GanttChart.from_dict(item_data), layer=layer_label
-                    )
+                fig.layers.add_item(
+                    restore_item(item_data, node_lookup), layer=layer_label
+                )
 
         # Reconstruct axes
         for axis_data in restored.get("axes", []):

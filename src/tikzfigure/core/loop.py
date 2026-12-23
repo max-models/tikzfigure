@@ -11,7 +11,7 @@ from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
 from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
-from tikzfigure.core.restore import nodes_by_label, restore_nodes
+from tikzfigure.core.restore import nodes_by_label, restore_item, restore_nodes
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.math import Expr
 from tikzfigure.options import OptionInput
@@ -534,26 +534,11 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
         items_data = restore_nodes(restored.get("items", []))
         local_lookup = {**(node_lookup or {}), **nodes_by_label(items_data)}
         for item_data in items_data:
-            if isinstance(item_data, (Node, Coordinate)):
-                loop._append(item_data)
-                continue
-            item_type = item_data.get("type")
-            if item_type == "Path":
-                loop._append(TikzPath.from_dict(item_data, node_lookup=local_lookup))
-            elif item_type == "Loop":
-                loop._append(Loop.from_dict(item_data, node_lookup=local_lookup))
-            elif item_type == "Scope":
-                from tikzfigure.core.scope import Scope
-
-                loop._append(Scope.from_dict(item_data, node_lookup=local_lookup))
-            elif item_type == "TikzPlot":
-                loop._append(TikzPlot.from_dict(item_data))
-            elif item_type == "RawTikz":
-                loop._append(RawTikz.from_dict(item_data))
+            loop._append(restore_item(item_data, local_lookup))
         return loop
 
     def copy(self, **overrides: Any) -> "Loop":
-        clone = type(self).from_dict(self.to_dict())
+        clone = self._restore_from_check_dict(self.to_dict())
         clone._node_resolver = self._node_resolver
         clone._library_loader = self._library_loader
         remaining = {key: self._copy_value(value) for key, value in overrides.items()}

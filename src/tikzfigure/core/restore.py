@@ -1,11 +1,82 @@
-"""Build the nodes of a saved figure before the paths that refer to them."""
+"""Build the items of a saved figure, scope or loop from their dictionaries."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from functools import cache
 from typing import Any
 
 from tikzfigure.core.coordinate import Coordinate
 from tikzfigure.core.node import Node
+
+
+@cache
+def _item_types() -> dict[str, Any]:
+    """The classes of the items, by the ``type`` in their dictionaries."""
+    from tikzfigure.core.arc import Arc
+    from tikzfigure.core.circle import Circle
+    from tikzfigure.core.ellipse import Ellipse
+    from tikzfigure.core.fit import Fit
+    from tikzfigure.core.gantt import GanttChart
+    from tikzfigure.core.grid import Grid
+    from tikzfigure.core.line import Line
+    from tikzfigure.core.loop import Loop
+    from tikzfigure.core.matrix import Matrix
+    from tikzfigure.core.parabola import Parabola
+    from tikzfigure.core.path import TikzPath
+    from tikzfigure.core.plot import Plot3D, TikzPlot
+    from tikzfigure.core.polygon import Polygon, Square, Triangle
+    from tikzfigure.core.raw import RawTikz
+    from tikzfigure.core.rectangle import Rectangle
+    from tikzfigure.core.scope import Scope
+    from tikzfigure.core.spy import Spy
+
+    return {
+        "Arc": Arc,
+        "Circle": Circle,
+        "Ellipse": Ellipse,
+        "Fit": Fit,
+        "GanttChart": GanttChart,
+        "Grid": Grid,
+        "Line": Line,
+        "Loop": Loop,
+        "Matrix": Matrix,
+        "Parabola": Parabola,
+        "Path": TikzPath,
+        "Plot3D": Plot3D,
+        "Polygon": Polygon,
+        "RawTikz": RawTikz,
+        "Rectangle": Rectangle,
+        "Scope": Scope,
+        "Spy": Spy,
+        "Square": Square,
+        "TikzPlot": TikzPlot,
+        "Triangle": Triangle,
+    }
+
+
+def restore_item(item: Any, node_lookup: Mapping[str, Node | Coordinate]) -> Any:
+    """Build one item of a figure, scope or loop.
+
+    Args:
+        item: A deserialized dictionary, or a node or coordinate that
+            :func:`restore_nodes` has built.
+        node_lookup: The nodes that paths and spies can refer to, by label.
+
+    Returns:
+        The item as an object.
+
+    Raises:
+        ValueError: If the dictionary has an unknown type.
+    """
+    if isinstance(item, (Node, Coordinate)):
+        return item
+    item_type = item.get("type")
+    if item_type not in _item_types():
+        raise ValueError(f"Cannot restore an item of type {item_type!r}.")
+    if item_type in ("Path", "Scope", "Loop", "Spy"):
+        return _item_types()[item_type].from_dict(item, node_lookup=node_lookup)
+    return _item_types()[item_type].from_dict(item)
 
 
 def restore_nodes(items: list[Any]) -> list[Any]:
