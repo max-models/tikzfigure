@@ -18,6 +18,7 @@ from tikzfigure.core.serialization import (
     serialize_tikz_value,
 )
 from tikzfigure.core.spy import Spy, SpyLibrary
+from tikzfigure.core.spy_points import axis_body
 from tikzfigure.options import OptionInput
 
 
@@ -690,7 +691,8 @@ class Axis2D(TikzObject):
             else:
                 body += element.to_tikz(output_unit)
 
-        item_tikz = "".join(item.to_tikz(output_unit) for item in self._items)
+        with axis_body():
+            item_tikz = "".join(item.to_tikz(output_unit) for item in self._items)
 
         legend_tikz = ""
         if labelled and self._has_legend and not per_plot:

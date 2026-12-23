@@ -312,11 +312,8 @@ class Spy(TikzObject):
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Render the spy command as TikZ source.
 
-        In the code of a figure, the points it uses are coordinates with a name.
+        In the code of a figure it stores the coordinates it is written in.
         """
-        options = self.tikz_options(output_unit)
-        option_block = f"[{options}]" if options else ""
-
         node_parts: list[str] = []
         if self._node_label:
             node_parts.append(f"({self._node_label})")
@@ -330,9 +327,9 @@ class Spy(TikzObject):
 
         at = self._at
         spy_str = spy_code(
-            f"\\spy{option_block} on ",
+            self.tikz_options(output_unit),
             format_spy_target(self._on, output_unit),
-            " ".join([" in node", *node_parts]),
+            "".join(f" {part}" for part in node_parts),
             None if at is None else format_spy_target(at, output_unit),
         )
         return self.add_comment(spy_str)

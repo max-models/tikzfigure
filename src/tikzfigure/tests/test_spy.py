@@ -57,8 +57,7 @@ def test_spy_scope_presets_and_styles_render():
     assert "every spy in node/.style={circle, draw=blue, line width=0.8pt}" in tikz
     assert "every spy on node/.style={draw=red, line width=0.2pt}" in tikz
     assert (
-        "\\spy[green] on (spy target 1) in node (detail) [right] at (spy copy 1);"
-        in tikz
+        "tikz@lib@spy@style, green] on (spy target 1) in node (detail) [right]" in tikz
     )
 
 

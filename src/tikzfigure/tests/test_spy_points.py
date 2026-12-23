@@ -119,14 +119,43 @@ def test_spies_in_an_axis(place, tmp_path) -> None:
         assert copy.y == pytest.approx(node.y, abs=0.05)
 
 
-def test_a_restored_axis_of_a_grid_takes_a_spy() -> None:
-    fig = TikzFigure(rows=1, cols=1)
+@pytest.mark.parametrize("grid", [False, True])
+def test_a_restored_axis_takes_a_spy(grid) -> None:
+    fig = TikzFigure(rows=1, cols=1) if grid else TikzFigure()
     fig.subfigure_axis()
     copy = fig.copy()
-    copy._subfigure_grid[0, 0][0].spy((0, 0), at=(1, 1), **SPY)
+    axis, *_ = copy._subfigure_grid[0, 0] if grid else copy._subfigure_axes[0]
+    axis.spy((0, 0), at=(1, 1), **SPY)
     assert "spy scope" in copy.generate_tikz()
     assert "spy" in copy.tikz_libraries
     assert "spy scope" not in fig.generate_tikz()
+
+
+@pytest.mark.parametrize("on", ["a", "node cs:name=a", "$(a)+(0,0)$", "[xshift=0]a"])
+@pytest.mark.parametrize("node_first", [False, True])
+def test_a_spy_on_a_name_in_an_axis(on, node_first, tmp_path) -> None:
+    fig = TikzFigure()
+    axis = fig.axis2d(xlim=(0, 1), ylim=(0, 1))
+    axis.add_plot([0, 1], [0, 1])
+    if node_first:
+        axis.add_raw(r"\node (a) at (0.2,0.2) {A};")
+    axis.spy(on, at="axis cs:0.2,0.8", **SPY)
+    if not node_first:
+        axis.add_raw(r"\node (a) at (0.2,0.2) {A};")
+    axis.add_raw(r"\node at (0.2,0.8) {B};")
+    texts = drawn(fig, tmp_path / "a.pdf")
+    (copy,) = [text for text in texts if text.size == 20]
+    (there,) = [text for text in texts if text.text == "B"]
+    assert copy.text == "A"
+    assert (copy.x, copy.y) == pytest.approx((there.x, there.y), abs=0.05)
+
+
+def test_a_shifted_position_in_a_rotated_scope(tmp_path) -> None:
+    fig = TikzFigure()
+    with fig.add_spy_scope(**SPY) as spies, spies.add_scope(rotate=90) as rotated:
+        rotated.node(0, 0, content="A", label="a")
+        rotated.spy("a", at="[xshift=2cm]a")
+    assert offsets(drawn(fig, tmp_path / "a.pdf")) == [(0, 2)]
 
 
 @pytest.mark.parametrize("on", [(0.5, 0.2, 0.2), "node"])
@@ -178,14 +207,124 @@ def test_a_loop_over_pairs(tmp_path) -> None:
     assert offsets(drawn(parsed, tmp_path / "b.pdf")) == [(0, 1), (0, 2)]
 
 
-def test_a_spy_on_names_can_come_first(tmp_path) -> None:
+@pytest.mark.parametrize("where", ["on", "at"])
+def test_a_loop_over_whole_points(where, tmp_path) -> None:
     fig = TikzFigure()
-    fig.spy("$(a)!0.5!(b)$", at="c.center", **SPY)
+    with fig.add_scope(xshift="3cm") as shifted, shifted.add_spy_scope(**SPY) as spies:
+        spies.node(0, 0, content="A")
+        spies.node(4, 0, content="A")
+        with spies.add_loop("p", ["{0,0}", "{4,0}"]) as loop:
+            if where == "on":
+                loop.add(Spy("\\p", at="$(\\p)+(0,2)$"))
+            else:
+                loop.add(Spy((0, 0), at="\\p", node_style={"yshift": "2cm"}))
+    assert offsets(drawn(fig, tmp_path / "a.pdf")) == [(0, 2), (0, 2)]
+
+
+def test_a_loop_over_commands_and_text(tmp_path) -> None:
+    fig = TikzFigure()
+    fig.add_node(0, 0, content="A")
+    fig.configure_spy_scope(**SPY)
+    values = [r"\small", r"\itshape", r"\textbf{u}", r"\'e", r"$\alpha$~"]
+    pairs = [f"{value}/{2 * number}" for number, value in enumerate(values)]
+    with fig.add_loop("c/\\x", pairs) as loop:
+        loop.add(Spy((0, 0), at=("\\x", 2), node_options=[r"label=right:{\c{} B}"]))
+    texts = drawn(fig, tmp_path / "a.pdf")
+    node, *_ = [text for text in texts if text[:2] == ("A", 10)]
+    copies = [text.x - node.x for text in texts if text.size == 20]
+    assert copies == pytest.approx([0, 2, 4, 6, 8], abs=0.05)
+    pymupdf = pytest.importorskip("pymupdf")
+    with pymupdf.open(tmp_path / "a.pdf") as pdf:
+        labels = pdf[0].get_text().replace("\n", " ")
+    assert labels.count("B") == 5
+    assert all(letter in labels for letter in "uα")
+
+
+def test_a_loop_over_the_value_of_another_loop(tmp_path) -> None:
+    fig = TikzFigure()
+    fig.configure_spy_scope(**SPY)
+    with fig.add_loop("x", [0, 2]) as x, x.add_loop("y", ["\\x"]) as y:
+        y.add_node("\\x", 0, content="A")
+        y.add(Spy(("\\y", 0), at=("\\x", "\\y+1")))
+    assert offsets(drawn(fig, tmp_path / "a.pdf")) == [(0, 1), (0, 3)]
+
+
+@pytest.mark.parametrize(
+    "on",
+    [
+        "$(a)!0.5!(b)$",
+        "$(a)+(1,0)$",
+        "[xshift=1cm]a",
+        "node cs:name=m,anchor=center",
+        "barycentric cs:a=1,b=1",
+    ],
+)
+@pytest.mark.parametrize("at", ["c.center", (0, 2), "$(m)+(0,2)$"])
+def test_a_spy_can_come_before_its_nodes(on, at, tmp_path) -> None:
+    fig = TikzFigure()
+    fig.spy(on, at=at, **SPY)
     fig.add_node(-1, 0, label="a")
     fig.add_node(1, 0, label="b")
-    fig.add_node(0, 0, content="A")
+    fig.add_node(0, 0, content="A", label="m")
     fig.add_node(0, 2, label="c")
     assert offsets(drawn(fig, tmp_path / "a.pdf")) == [(0, 2)]
+
+
+@pytest.mark.parametrize("where", ["spy", "scope"])
+@pytest.mark.parametrize(
+    ("options", "offset"),
+    [
+        ({"xshift": "1cm"}, (3, 1)),
+        ({"shift": "{(0,1)}"}, (2, 2)),
+        ({"rotate": 90}, (-1, 2)),
+    ],
+)
+def test_a_transformation_of_the_spy_moves_the_copy(
+    where, options, offset, tmp_path
+) -> None:
+    fig = TikzFigure()
+    with fig.add_scope(yshift="1cm") as shifted:
+        defaults, own = ({}, options) if where == "spy" else (options, {})
+        with shifted.add_spy_scope(**SPY, **defaults) as spies:
+            spies.node(0, 0, content="A")
+            spies.spy((0, 0), at=(2, 1), **own)
+    assert offsets(drawn(fig, tmp_path / "a.pdf")) == [offset]
+
+
+def test_a_scope_with_a_name_prefix(tmp_path) -> None:
+    fig = TikzFigure()
+    with fig.add_spy_scope(**SPY) as spies:
+        with spies.add_scope(options=["name prefix=q", "xshift=1cm"]) as named:
+            named.node(0, 0, content="A")
+            named.spy((0, 0), at=(2, 1))
+    assert offsets(drawn(fig, tmp_path / "a.pdf")) == [(2, 1)]
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_spy_scope_in_3d_is_refused(nested) -> None:
+    fig = TikzFigure(ndim=3)
+    around = fig.add_scope() if nested else fig
+    around.add_spy_scope()
+    with pytest.raises(ValueError, match=r"Use spy\(\)"):
+        fig.generate_tikz()
+
+
+def test_spies_in_a_loop_in_3d(tmp_path) -> None:
+    fig = TikzFigure(ndim=3)
+    fig.configure_spy_scope(**SPY)
+    fig.plot3d([0, 1], [0, 1], [0, 1])
+    fig.add_node(0.5, 0.2, 0.2, content="A")
+    places = [(0.7, 0.5, 0.2), (0.9, 0.5, 0.2)]
+    for x, y, z in places:
+        fig.add_node(x, y, z, content="B")
+    with fig.add_loop("x", [0.7, 0.9]) as loop:
+        loop.add(Spy((0.5, 0.2, 0.2), at=("\\x", 0.5, 0.2)))
+    texts = drawn(fig, tmp_path / "a.pdf")
+    copies = [(t.x, t.y) for t in texts if t.size == 20]
+    nodes = [(t.x, t.y) for t in texts if t.text == "B"]
+    assert len(copies) == 2
+    for copy, node in zip(copies, nodes):
+        assert copy == pytest.approx(node, abs=0.05)
 
 
 def test_a_spy_without_a_place_for_its_copy(tmp_path) -> None:
@@ -217,15 +356,39 @@ def two_spies() -> TikzFigure:
     return fig
 
 
-def test_the_code_names_the_points() -> None:
-    code = two_spies().generate_tikz(skip_header=True)
+def test_the_code_of_a_spy() -> None:
+    fig = two_spies()
+    fig.spy("a", at="b", **SPY)
+    code = fig.generate_tikz(skip_header=True)
+    options = "tikz@lib@spy@style, magnification=2, size=1cm"
     assert [line.strip() for line in code.splitlines()[2:-1]] == [
         "% first",
+        r"\pgfkeys{/utils/exec={",
+        r"\pgfgettransform{\spyframe}",
+        r"\edef\spyhere{\noexpand\spy[/utils/exec={\noexpand\pgfsettransform{\spyframe}"
+        r"\noexpand\coordinate (spy target 1) at ({0}, {0});}, "
+        rf"{options}] on (spy target 1) in node at ({{0}}, {{2}});}}",
+        r"\spyhere",
+        "}}",
+        r"\pgfkeys{/utils/exec={",
+        r"\pgfgettransform{\spyframe}",
+        r"\edef\spyhere{\noexpand\spy[/utils/exec={\noexpand\pgfsettransform{\spyframe}}, "
+        rf"{options}] on (a) in node at ({{2}}, {{0}});}}",
+        r"\spyhere",
+        "}}",
+        r"\spy[magnification=2, size=1cm] on (a) in node at (b);",
+    ]
+
+
+def test_the_code_of_a_spy_in_an_axis() -> None:
+    fig = TikzFigure()
+    fig.axis2d().spy((0, 0), at=(1, 1))
+    lines = [line.strip() for line in fig.generate_tikz().splitlines()]
+    assert lines[-5:-1] == [
         r"\coordinate (spy target 1) at ({0}, {0});",
-        r"\coordinate (spy copy 1) at ({0}, {2});",
-        r"\spy[magnification=2, size=1cm] on (spy target 1) in node at (spy copy 1);",
-        r"\coordinate (spy copy 2) at ({2}, {0});",
-        r"\spy[magnification=2, size=1cm] on (a) in node at (spy copy 2);",
+        r"\coordinate (spy copy 1) at ({1}, {1});",
+        r"\spy on (spy target 1) in node at (spy copy 1);",
+        r"\end{axis}",
     ]
 
 
@@ -240,9 +403,13 @@ def test_the_names_of_the_user_are_left_alone(where) -> None:
     code = fig.generate_tikz()
     assert "coordinate (spy target 2)" in code
     assert code.count("coordinate (spy target 1)") == (where == "label")
-    assert "coordinate (spy copy 1)" not in code
 
 
-def test_the_code_is_parsed_back() -> None:
-    code = two_spies().generate_tikz()
+@pytest.mark.parametrize("loop", [False, True])
+def test_the_code_is_parsed_back(loop) -> None:
+    fig = two_spies()
+    if loop:
+        with fig.add_loop("x", [0, 1]) as x:
+            x.add(Spy(("\\x", 0), at=("\\x", 1)))
+    code = fig.generate_tikz()
     assert parse_tikz(code).figure.generate_tikz() == code

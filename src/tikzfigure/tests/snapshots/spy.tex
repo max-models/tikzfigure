@@ -5,8 +5,11 @@
 \begin{document}
 \begin{tikzpicture}[spy scope]
     \draw[fill=red!30] ({0}, {0}) circle (1.0);
-    \coordinate (spy target 1) at ({0.5}, {0.5});
-    \spy on (spy target 1) in node;
+    \pgfkeys{/utils/exec={
+    \pgfgettransform{\spyframe}
+    \edef\spyhere{\noexpand\spy[/utils/exec={\noexpand\pgfsettransform{\spyframe}\noexpand\coordinate (spy target 1) at ({0.5}, {0.5});}, tikz@lib@spy@style] on (spy target 1) in node;}
+    \spyhere
+    }}
 \end{tikzpicture}
 
 \end{document}
