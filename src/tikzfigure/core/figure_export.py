@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -103,6 +104,23 @@ class FigureExportMixin:
         output_unit: str | None = None,
         check: bool = False,
     ) -> None:
+        """Compile the figure to a PDF.
+
+        Only *filename* is written, and only when the figure compiled.
+
+        Args:
+            filename: The PDF to write; ``.pdf`` is added when it is missing.
+            verbose: If ``True``, print the LaTeX document and the command.
+            use_web_compilation: Upload the document to a web service instead
+                of running a local pdflatex.
+            output_unit: Unit to convert the lengths to.
+            check: If ``True``, check first that the figure survives saving
+                and loading, and log a warning when it does not.
+
+        Raises:
+            FileNotFoundError: If the folder of *filename* does not exist.
+            RuntimeError: If pdflatex is missing or reports an error.
+        """
         if isinstance(filename, str):
             filename = Path(filename)
 
@@ -124,25 +142,21 @@ class FigureExportMixin:
             compile_with_latex_on_http(latex_document, filename, verbose=verbose)
             return
 
-        # pdflatex runs in a temporary directory: a relative output path
-        # refers to the caller's working directory, not to that one
-        filename = filename.resolve()
+        if filename.suffix.lower() != ".pdf":
+            filename = filename.with_name(f"{filename.name}.pdf")
+        if not filename.parent.is_dir():
+            raise FileNotFoundError(
+                f"The folder {str(filename.parent)!r} for {filename.name!r} does "
+                "not exist."
+            )
+        # pdflatex only sees a temporary directory, so that it neither reads nor
+        # replaces files of the user, such as the .aux file of a document there
         with tempfile.TemporaryDirectory() as tempdir:
             tex_file = Path(tempdir) / "figure.tex"
             with open(tex_file, "w") as f:
                 f.write(latex_document)
             self._write_files(Path(tempdir))
-            output_directory = str(filename.parent)
-            jobname = filename.name.replace(".pdf", "")
-            cmd = [
-                "pdflatex",
-                "-interaction=nonstopmode",
-                "-jobname",
-                f"{jobname}",
-                "-output-directory",
-                f"{output_directory}",
-                str(tex_file),
-            ]
+            cmd = ["pdflatex", "-interaction=nonstopmode", tex_file.name]
             if verbose:
                 print(f"{cmd =}")
             try:
@@ -171,8 +185,7 @@ class FigureExportMixin:
                     f"{details}\n\n"
                     f"{_WEB_COMPILATION_HINT}"
                 ) from e
-            for suffix in (".aux", ".log"):
-                filename.with_suffix(suffix).unlink(missing_ok=True)
+            shutil.copyfile(tex_file.with_suffix(".pdf"), filename)
 
     def savefig(
         self,
