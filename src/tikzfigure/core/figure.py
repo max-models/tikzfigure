@@ -1168,6 +1168,12 @@ class TikzFigure(
         if self._tikz_code:
             self._load_tikz_code(self._tikz_code)
 
+    def _learn_labels(self, items: list[Any]) -> None:
+        """Advance the auto-label counter past the labels of *items*, nested too."""
+        for item in items:
+            self._sync_node_counter_from_label(getattr(item, "label", None))
+            self._learn_labels(getattr(item, "items", None) or [])
+
     # ------------------------------------------------------------- #
     # Public methods
 
@@ -1557,23 +1563,7 @@ class TikzFigure(
                         GanttChart.from_dict(item_data), layer=layer_label
                     )
 
-        # Keep node counter consistent with restored nodes
-        auto_labeled_types = {"Matrix", "Fit"}
-        auto_labels = [
-            item_data.get("label", "")
-            for items_data in layers_data.values()
-            for item_data in items_data
-            if item_data.get("type") in auto_labeled_types
-        ]
-        max_auto = -1
-        for label in list(node_lookup) + auto_labels:
-            if label.startswith("node"):
-                try:
-                    max_auto = max(max_auto, int(label[4:]))
-                except ValueError:
-                    pass
-        if max_auto >= 0:
-            fig._node_counter = max_auto + 1
+        fig._learn_labels([i for lyr in fig.layers.layers.values() for i in lyr.items])
 
         # Reconstruct axes
         for axis_data in restored.get("axes", []):
