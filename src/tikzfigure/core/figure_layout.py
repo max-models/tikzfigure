@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from textwrap import indent
 from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.axis import Axis2D
 from tikzfigure.core.constants import TAB
+from tikzfigure.core.figure_render import layer_order
 
 if TYPE_CHECKING:
     from tikzfigure.core.figure import TikzFigure
@@ -126,8 +128,10 @@ class FigureLayoutMixin:
 
         return subfig
 
-    def _render_axis_in_groupplot(self, axis: Axis2D) -> str:
-        axis_tikz = axis.to_tikz()
+    def _render_axis_in_groupplot(
+        self, axis: Axis2D, output_unit: str | None = None
+    ) -> str:
+        axis_tikz = axis.to_tikz(output_unit)
         axis_tikz = axis_tikz.replace("\\begin{tikzpicture}\n", "")
         axis_tikz = axis_tikz.replace("\\end{tikzpicture}", "")
         axis_tikz = axis_tikz.strip()
@@ -146,7 +150,9 @@ class FigureLayoutMixin:
         axis_lines = axis_tikz.split("\n")
         return "\n".join([TAB + line for line in axis_lines]) + "\n"
 
-    def _render_groupplot_grid(self, num_rows: int, num_cols: int) -> str:
+    def _render_groupplot_grid(
+        self, num_rows: int, num_cols: int, output_unit: str | None = None
+    ) -> str:
         group_opts = (
             f"group style={{"
             f"group size={num_cols} by {num_rows}, "
@@ -161,12 +167,39 @@ class FigureLayoutMixin:
                 if (row, col) in self._subfigure_grid:
                     item_data = self._subfigure_grid[(row, col)]
                     if isinstance(item_data[0], Axis2D):
-                        result += self._render_axis_in_groupplot(item_data[0])
+                        result += self._render_axis_in_groupplot(
+                            item_data[0], output_unit
+                        )
 
         result += "\\end{groupplot}\n"
         return result
 
-    def _render_mixed_grid(self, num_rows: int, num_cols: int) -> str:
+    @staticmethod
+    def _render_subfigure(
+        figure: TikzFigure,
+        shift: str,
+        use_layers: bool = True,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
+        """A whole figure as a scope, which keeps what it defines to itself."""
+        options = ",\n".join([shift, *figure._figure_options(output_unit)])
+        content = figure._render_definitions(output_unit)
+        content += figure._render_content(
+            use_layers and bool(figure._layer_names()), verbose, output_unit
+        )
+        if figure._subfigure_axes:
+            content += figure._render_subfigure_axes(output_unit)
+        return f"\\begin{{scope}}[{options}]\n{indent(content, TAB)}\\end{{scope}}\n"
+
+    def _render_mixed_grid(
+        self,
+        num_rows: int,
+        num_cols: int,
+        use_layers: bool = True,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
         textwidth_cm = 14.0
         h_sep = self.GROUPPLOT_HORIZONTAL_SEP_CM
         v_sep = self.GROUPPLOT_VERTICAL_SEP_CM
@@ -208,6 +241,23 @@ class FigureLayoutMixin:
             y_offsets.append(y_offsets[-1] - row_heights[r] - v_sep)
 
         result = ""
+        names = {
+            name
+            for item_data in self._subfigure_grid.values()
+            if isinstance(item_data[0], TikzFigure)
+            for name in item_data[0]._layer_names()
+        }
+        if use_layers and names:
+            # figures share the layers; what is on none of them is on the main one
+            layers = sorted(names, key=layer_order)
+            if "main" not in names:
+                layers.insert(0, "main")
+            result += "% Define the layers library\n"
+            for name in layers:
+                if name != "main":
+                    result += f"\\pgfdeclarelayer{{{name}}}\n"
+            result += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
+
         for row in range(num_rows):
             for col in range(num_cols):
                 if (row, col) not in self._subfigure_grid:
@@ -231,7 +281,7 @@ class FigureLayoutMixin:
 
                 if isinstance(item, Axis2D):
                     result += f"\\begin{{scope}}[xshift={x:.1f}cm, yshift={y:.1f}cm]\n"
-                    axis_tikz = item.to_tikz()
+                    axis_tikz = item.to_tikz(output_unit)
                     if not item._width:
                         axis_tikz = axis_tikz.replace(
                             "\\begin{axis}[",
@@ -250,15 +300,13 @@ class FigureLayoutMixin:
                             result += f"{TAB}{line}\n"
                     result += "\\end{scope}\n"
                 elif isinstance(item, TikzFigure):
-                    result += f"\\begin{{scope}}[xshift={x:.1f}cm, yshift={y:.1f}cm]\n"
-                    for layer_label, layer in item._layers.layers.items():
-                        if isinstance(layer_label, int):
-                            for tikz_obj in layer.items:
-                                tikz_content = tikz_obj.to_tikz()
-                                for line in tikz_content.split("\n"):
-                                    if line.strip():
-                                        result += f"{TAB}{line}\n"
-                    result += "\\end{scope}\n"
+                    result += self._render_subfigure(
+                        item,
+                        f"xshift={x:.1f}cm, yshift={y:.1f}cm",
+                        use_layers,
+                        verbose,
+                        output_unit,
+                    )
 
         return result
 

@@ -21,17 +21,19 @@ version_string += " " * (line_length - len(version_string) - 2) + "%\n"
 link_string = "% https://github.com/max-models/tikzfigure"
 link_string += " " * (line_length - len(link_string) - 2) + "%\n"
 #: The layer of the background grid, below the ones of the user.
-_GRID_LAYER = "background grid"
+GRID_LAYER = "background grid"
 line_separator = "% " + "-" * (line_length - 5) + " %\n"
 TIKZFIGURE_HEADER = line_separator + version_string + link_string + line_separator
 
 
-def _layer_order(label: int | str) -> tuple[int, float, str]:
-    """Sort key of a layer: numbers by their value, then names as text.
+def layer_order(label: int | str) -> tuple[int, float, str]:
+    """Sort key of a layer: the grid, numbers by their value, then names as text.
 
     A number may be text, since the keys of a dictionary saved as JSON are.
     """
     text = str(label)
+    if text == GRID_LAYER:
+        return (-1, 0.0, text)
     if re.fullmatch(r"-?\d+(\.\d+)?", text):
         return (0, float(text), text)
     return (1, 0.0, text)
@@ -101,14 +103,16 @@ class FigureRenderMixin:
         )
         return f"{style_def['name']}/.style={{{', '.join(parts)}}}"
 
-    def _render_figure_option_block(self, output_unit: str | None = None) -> str:
-        items: list[str] = []
-        if self._figure_setup:
-            items.append(self._figure_setup)
-        items.extend(
+    def _figure_options(self, output_unit: str | None = None) -> list[str]:
+        """The options of the picture, or of the scope of a subfigure."""
+        setup = [self._figure_setup] if self._figure_setup else []
+        return setup + [
             self._render_named_style(style_def, output_unit)
             for style_def in self._named_styles
-        )
+        ]
+
+    def _render_figure_option_block(self, output_unit: str | None = None) -> str:
+        items = self._figure_options(output_unit)
         if not items:
             return ""
         if (
@@ -136,14 +140,96 @@ class FigureRenderMixin:
     def document_setup(self) -> str | None:
         raise NotImplementedError
 
-    def _render_axis_in_groupplot(self, axis: Axis2D) -> str:
+    def _render_axis_in_groupplot(
+        self, axis: Axis2D, output_unit: str | None = None
+    ) -> str:
         raise NotImplementedError
 
-    def _render_groupplot_grid(self, num_rows: int, num_cols: int) -> str:
+    def _render_groupplot_grid(
+        self, num_rows: int, num_cols: int, output_unit: str | None = None
+    ) -> str:
         raise NotImplementedError
 
-    def _render_mixed_grid(self, num_rows: int, num_cols: int) -> str:
+    def _render_mixed_grid(
+        self,
+        num_rows: int,
+        num_cols: int,
+        use_layers: bool = True,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
         raise NotImplementedError
+
+    def _render_definitions(self, output_unit: str | None = None) -> str:
+        """The variables, functions and colours of the figure."""
+        code = ""
+        for variable in self.variables:
+            code += f"\\pgfmathsetmacro{{\\{variable.label}}}{{{variable.value}}}\n"
+        for function in self.declared_functions:
+            code += function.to_tikz(output_unit)
+        for name, color in self.colors:
+            code += f"\\colorlet{{{name}}}{{{color.color_spec}}}\n"
+        return code
+
+    def _layer_names(self) -> list[str]:
+        """The layers to declare, from the lowest to the highest.
+
+        None if the figure has only one, which needs no declaration.
+        """
+        keys = set(self.layers.layers)
+        keys.update(axis.layer if axis.layer is not None else 0 for axis in self.axes)
+        if len(keys) <= 1:
+            return []
+        grid = [GRID_LAYER] if self._grid else []
+        return grid + [str(key) for key in sorted(keys, key=layer_order)]
+
+    def _render_content(
+        self,
+        use_layers: bool,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
+        """The background grid, the objects and the axes, layer by layer."""
+        code = ""
+        if self._grid:
+            grid = f"{TAB}\\draw[step=1cm, gray, very thin] (-10,-10) grid (10,10);\n"
+            if use_layers:  # only what is on a layer is drawn
+                grid = (
+                    f"\\begin{{pgfonlayer}}{{{GRID_LAYER}}}\n"
+                    f"{grid}\\end{{pgfonlayer}}{{{GRID_LAYER}}}\n"
+                )
+            code += grid
+        ordered_layers = self.layers.draw_order()
+        axes_by_layer: dict[int | str, list[Axis2D]] = {}
+        for axis in self.axes:
+            axis_layer = axis.layer if axis.layer is not None else 0
+            axes_by_layer.setdefault(axis_layer, []).append(axis)
+
+        rendered_layers = {layer.label for layer in ordered_layers}
+        for layer_key in sorted(axes_by_layer, key=layer_order):
+            if layer_key not in rendered_layers:
+                ordered_layers.append(Tikzlayer(layer_key))
+
+        for layer in ordered_layers:
+            code += layer.generate_tikz(
+                use_layers=use_layers,
+                verbose=verbose,
+                output_unit=output_unit,
+                axes=axes_by_layer.get(layer.label, ()),
+            )
+        return code
+
+    def _render_subfigure_axes(self, output_unit: str | None = None) -> str:
+        """The axes side by side, without a grid of rows and columns."""
+        code = (
+            "\\begin{groupplot}[group style={"
+            f"group size={len(self._subfigure_axes)} by 1, "
+            f"horizontal sep={self.GROUPPLOT_HORIZONTAL_SEP_CM}cm"
+            "}]\n"
+        )
+        for axis, _ in self._subfigure_axes:
+            code += self._render_axis_in_groupplot(axis, output_unit)
+        return code + "\\end{groupplot}\n"
 
     def _add_tabs(self, tikz_script: str) -> str:
         tikz_script_new = ""
@@ -171,19 +257,7 @@ class FigureRenderMixin:
             tikz_script += TIKZFIGURE_HEADER
         tikz_script += self._tikzpicture_opening(output_unit)
 
-        if len(self.variables) > 0:
-            for variable in self.variables:
-                tikz_script += (
-                    f"\\pgfmathsetmacro{{\\{variable.label}}}{{{variable.value}}}\n"
-                )
-
-        if len(self.declared_functions) > 0:
-            for function in self.declared_functions:
-                tikz_script += function.to_tikz(output_unit)
-
-        if len(self.colors) > 0:
-            for name, color in self.colors:
-                tikz_script += f"\\colorlet{{{name}}}{{{color.color_spec}}}\n"
+        tikz_script += self._render_definitions(output_unit)
 
         if self.ndim == 3:
             tikz_script += "\\begin{axis}[\n"
@@ -198,52 +272,13 @@ class FigureRenderMixin:
                 tikz_script += "hide axis\n"
             tikz_script += f"{TAB}]\n"
 
-        all_layer_keys = set(self.layers.layers.keys())
-        for axis in self.axes:
-            axis_layer = axis.layer if axis.layer is not None else 0
-            all_layer_keys.add(axis_layer)
-
-        if len(all_layer_keys) <= 1:
-            use_layers = False
-
-        layers = [str(lyr) for lyr in sorted(all_layer_keys, key=_layer_order)]
-        if use_layers:
-            if self._grid:
-                layers.insert(0, _GRID_LAYER)
+        layers = self._layer_names() if use_layers else []
+        if layers:
             tikz_script += "% Define the layers library\n"
-            for lyr_str in layers:
-                tikz_script += f"\\pgfdeclarelayer{{{lyr_str}}}\n"
-            if len(layers) > 0:
-                tikz_script += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
-
-        if self._grid:
-            grid = f"{TAB}\\draw[step=1cm, gray, very thin] (-10,-10) grid (10,10);\n"
-            if use_layers:  # only what is on a layer is drawn
-                grid = (
-                    f"\\begin{{pgfonlayer}}{{{_GRID_LAYER}}}\n"
-                    f"{grid}\\end{{pgfonlayer}}{{{_GRID_LAYER}}}\n"
-                )
-            tikz_script += grid
-        ordered_layers = self.layers.draw_order()
-        axes_by_layer: dict[int | str, list[Axis2D]] = {}
-        for axis in self.axes:
-            layer_key = axis.layer if axis.layer is not None else 0
-            if layer_key not in axes_by_layer:
-                axes_by_layer[layer_key] = []
-            axes_by_layer[layer_key].append(axis)
-
-        rendered_layers = {layer.label for layer in ordered_layers}
-        for layer_key in sorted(axes_by_layer, key=_layer_order):
-            if layer_key not in rendered_layers:
-                ordered_layers.append(Tikzlayer(layer_key))
-
-        for layer in ordered_layers:
-            tikz_script += layer.generate_tikz(
-                use_layers=use_layers,
-                verbose=verbose,
-                output_unit=output_unit,
-                axes=axes_by_layer.get(layer.label, ()),
-            )
+            for name in layers:
+                tikz_script += f"\\pgfdeclarelayer{{{name}}}\n"
+            tikz_script += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
+        tikz_script += self._render_content(bool(layers), verbose, output_unit)
 
         if self.ndim == 3:
             tikz_script += "\\end{axis}\n"
@@ -252,14 +287,7 @@ class FigureRenderMixin:
         if self._subfigure_axes or self._subfigure_grid:
             subfig_tikz = self._tikzpicture_opening(output_unit)
 
-            for variable in self.variables:
-                subfig_tikz += (
-                    f"\\pgfmathsetmacro{{\\{variable.label}}}{{{variable.value}}}\n"
-                )
-            for function in self.declared_functions:
-                subfig_tikz += function.to_tikz(output_unit)
-            for name, color in self.colors:
-                subfig_tikz += f"\\colorlet{{{name}}}{{{color.color_spec}}}\n"
+            subfig_tikz += self._render_definitions(output_unit)
 
             if self._subfigure_rows is not None:
                 num_cols = self._subfigure_cols
@@ -274,22 +302,15 @@ class FigureRenderMixin:
                 )
 
                 if has_bare_subfigures:
-                    subfig_tikz += self._render_mixed_grid(num_rows, num_cols)
+                    subfig_tikz += self._render_mixed_grid(
+                        num_rows, num_cols, use_layers, verbose, output_unit
+                    )
                 else:
-                    subfig_tikz += self._render_groupplot_grid(num_rows, num_cols)
+                    subfig_tikz += self._render_groupplot_grid(
+                        num_rows, num_cols, output_unit
+                    )
             else:
-                num_axes = len(self._subfigure_axes)
-                group_opts = (
-                    "group style={"
-                    f"group size={num_axes} by 1, "
-                    f"horizontal sep={self.GROUPPLOT_HORIZONTAL_SEP_CM}cm"
-                    "}"
-                )
-                subfig_tikz += f"\\begin{{groupplot}}[{group_opts}]\n"
-                for item_tuple in self._subfigure_axes:
-                    item, width = item_tuple
-                    subfig_tikz += self._render_axis_in_groupplot(item)
-                subfig_tikz += "\\end{groupplot}\n"
+                subfig_tikz += self._render_subfigure_axes(output_unit)
 
             subfig_tikz += "\\end{tikzpicture}"
             tikz_script = subfig_tikz
@@ -303,9 +324,22 @@ class FigureRenderMixin:
         tikz_script = tikz_script.replace(r"% {\end foreach}", "")
         return tikz_script
 
+    def _figures(self) -> list[Any]:
+        """This figure and the ones in its grid."""
+        cells = [cell[0] for cell in self._subfigure_grid.values()]
+        return [self, *(cell for cell in cells if isinstance(cell, FigureRenderMixin))]
+
+    def _needed_packages(self) -> list[str]:
+        names = [name for fig in self._figures() for name in fig._extra_packages or []]
+        return list(dict.fromkeys(names))
+
+    def _needed_libraries(self) -> list[str]:
+        names = [name for fig in self._figures() for name in fig._tikz_libraries]
+        return list(dict.fromkeys(names))
+
     def _document(self) -> Document:
         return Document(
-            self.document_setup or "", self._extra_packages or [], self._tikz_libraries
+            self.document_setup or "", self._needed_packages(), self._needed_libraries()
         )
 
     def _unused_labels(self) -> set[str]:
@@ -351,9 +385,10 @@ class FigureRenderMixin:
             figure_environment=False,
         )
 
-        packages = self._extra_packages or []
+        packages = self._needed_packages()
+        libraries = self._needed_libraries()
         source = "\n".join([tikz_code, self.document_setup or ""])
-        requirements = find_requirements(source, packages, self._tikz_libraries)
+        requirements = find_requirements(source, packages, libraries)
 
         latex_document = (
             "\\documentclass[border=10pt]{standalone}\n"
@@ -366,9 +401,7 @@ class FigureRenderMixin:
                 "\\pgfplotsset{compat=newest}\n"
                 "\\usepgfplotslibrary{groupplots}\n"
             )
-        tikz_libraries = list(
-            dict.fromkeys([*requirements.libraries, *self._tikz_libraries])
-        )
+        tikz_libraries = list(dict.fromkeys([*requirements.libraries, *libraries]))
         if tikz_libraries:
             latex_document += f"\\usetikzlibrary{{{','.join(tikz_libraries)}}}\n"
         for pkg in packages:
