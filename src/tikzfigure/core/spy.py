@@ -14,6 +14,7 @@ from tikzfigure.core.coordinate import (
 )
 from tikzfigure.core.node import Node
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.spy_points import spy_code
 from tikzfigure.core.tikz_library import TikzLibrary
 from tikzfigure.options import OptionInput, normalize_options
 
@@ -309,7 +310,10 @@ class Spy(TikzObject):
         return dict(self._node_style)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
-        """Render the spy command as TikZ source."""
+        """Render the spy command as TikZ source.
+
+        In the code of a figure, the points it uses are coordinates with a name.
+        """
         options = self.tikz_options(output_unit)
         option_block = f"[{options}]" if options else ""
 
@@ -323,16 +327,14 @@ class Spy(TikzObject):
         )
         if node_option_block:
             node_parts.append(f"[{node_option_block}]")
-        if self._at is not None:
-            node_parts.append(f"at {format_spy_target(self._at, output_unit)}")
 
-        node_spec = " ".join(node_parts)
-        spy_str = (
-            f"\\spy{option_block} on {format_spy_target(self._on, output_unit)} in node"
+        at = self._at
+        spy_str = spy_code(
+            f"\\spy{option_block} on ",
+            format_spy_target(self._on, output_unit),
+            " ".join([" in node", *node_parts]),
+            None if at is None else format_spy_target(at, output_unit),
         )
-        if node_spec:
-            spy_str += f" {node_spec}"
-        spy_str += ";\n"
         return self.add_comment(spy_str)
 
     def to_dict(self) -> dict[str, Any]:

@@ -18,6 +18,7 @@ from tikzfigure.core.serialization import (
     plain_value,
     serialize_tikz_value,
 )
+from tikzfigure.core.spy_points import loop_body
 from tikzfigure.math import Expr
 from tikzfigure.options import OptionInput
 
@@ -474,7 +475,8 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
             all nested items.
         """
         values_str = self._render_values()
-        tikz_body = "".join([item.to_tikz(output_unit) for item in self.items])
+        with loop_body(self.variable):
+            tikz_body = "".join([item.to_tikz(output_unit) for item in self.items])
         loop_str = f"\\foreach \\{self.variable} in {{{values_str}}}{{\n{tikz_body}}}% {{\\end foreach}}\n"
 
         loop_str = self.add_comment(loop_str)
