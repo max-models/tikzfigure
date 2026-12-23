@@ -24,6 +24,7 @@ class _ShortRepr(reprlib.Repr):
 
     def __init__(self) -> None:
         super().__init__()
+        self.fillvalue = "..."  # not set before Python 3.11
         self.maxstring = 40
         self.maxother = 60
         self.maxlist = self.maxtuple = self.maxdict = 4
