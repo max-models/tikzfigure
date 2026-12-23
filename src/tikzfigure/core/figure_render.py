@@ -64,6 +64,9 @@ class FigureRenderMixin:
     def layers(self) -> Any:
         raise NotImplementedError
 
+    def _check_names(self) -> None:
+        raise NotImplementedError
+
     @property
     def variables(self) -> list[Any]:
         raise NotImplementedError
@@ -158,7 +161,12 @@ class FigureRenderMixin:
         use_layers: bool = True,
         verbose: bool = False,
         output_unit: str | None = None,
+        all_on_layers: bool = False,
     ) -> str:
+        raise NotImplementedError
+
+    @staticmethod
+    def _axes_on_layer(code: str) -> str:
         raise NotImplementedError
 
     def _render_definitions(
@@ -199,22 +207,25 @@ class FigureRenderMixin:
         grid = [GRID_LAYER] if self._grid else []
         return grid + [str(key) for key in sorted(keys, key=layer_order)]
 
-    def _render_content(
+    def _render_background_grid(self, use_layers: bool) -> str:
+        if not self._grid:
+            return ""
+        grid = f"{TAB}\\draw[step=1cm, gray, very thin] (-10,-10) grid (10,10);\n"
+        if use_layers:  # only what is on a layer is drawn
+            grid = (
+                f"\\begin{{pgfonlayer}}{{{GRID_LAYER}}}\n"
+                f"{grid}\\end{{pgfonlayer}}{{{GRID_LAYER}}}\n"
+            )
+        return grid
+
+    def _render_objects(
         self,
         use_layers: bool,
         verbose: bool = False,
         output_unit: str | None = None,
     ) -> str:
-        """The background grid, the objects and the axes, layer by layer."""
+        """The objects and the axes, layer by layer."""
         code = ""
-        if self._grid:
-            grid = f"{TAB}\\draw[step=1cm, gray, very thin] (-10,-10) grid (10,10);\n"
-            if use_layers:  # only what is on a layer is drawn
-                grid = (
-                    f"\\begin{{pgfonlayer}}{{{GRID_LAYER}}}\n"
-                    f"{grid}\\end{{pgfonlayer}}{{{GRID_LAYER}}}\n"
-                )
-            code += grid
         ordered_layers = self.layers.draw_order()
         axes_by_layer: dict[int | str, list[Axis2D]] = {}
         for axis in self.axes:
@@ -235,6 +246,69 @@ class FigureRenderMixin:
             )
         return code
 
+    def _render_content(
+        self,
+        use_layers: bool,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
+        """The background grid, the objects and the axes, layer by layer."""
+        code = self._render_background_grid(use_layers)
+        return code + self._render_objects(use_layers, verbose, output_unit)
+
+    def _items(self) -> list[Any]:
+        return [item for layer in self.layers.layers.values() for item in layer.items]
+
+    def _has_own_objects(self) -> bool:
+        """Whether the figure draws something beside its subfigures.
+
+        What a figure with three dimensions draws is in an axis of its own, which
+        has no place beside subfigures.
+        """
+        if self.ndim == 3:
+            return False
+        return bool(self._items() or self.axes) or self._grid
+
+    def _figures(self) -> list[Any]:
+        """This figure and the ones in its grid."""
+        cells = [cell[0] for cell in self._subfigure_grid.values()]
+        return [self, *(cell for cell in cells if isinstance(cell, FigureRenderMixin))]
+
+    def _all_layer_names(self) -> list[str]:
+        """The layers of the figure and its subfigures, from the lowest to the highest.
+
+        The axes of the grid are on layer 0. None if everything is on one layer.
+        """
+        figures = self._figures()
+        names = {str(name) for figure in figures for name in figure.layers.layers}
+        for figure in figures:
+            names.update(str(axis.layer or 0) for axis in figure.axes)
+            if figure._subfigure_axes:
+                names.add("0")
+        if any(isinstance(cell[0], Axis2D) for cell in self._subfigure_grid.values()):
+            names.add("0")
+        if len(names) <= 1:
+            return []
+        if any(figure._grid for figure in figures):
+            names.add(GRID_LAYER)
+        return sorted(names, key=layer_order)
+
+    def _shared_layer_names(self) -> list[str]:
+        """The layers that subfigures need when the figure has no object of its own."""
+        names = {name for fig in self._figures()[1:] for name in fig._layer_names()}
+        return sorted(names, key=layer_order)
+
+    @staticmethod
+    def _declare_shared_layers(names: list[str]) -> str:
+        """Declare layers, with the main one of PGF for what is on none of them."""
+        code = "% Define the layers library\n"
+        for name in names:
+            if name != "main":
+                code += f"\\pgfdeclarelayer{{{name}}}\n"
+        if "main" not in names:
+            names = ["main", *names]
+        return f"{code}\\pgfsetlayers{{{','.join(names)}}}\n"
+
     def _render_subfigure_axes(self, output_unit: str | None = None) -> str:
         """The axes side by side, without a grid of rows and columns."""
         code = (
@@ -246,6 +320,50 @@ class FigureRenderMixin:
         for axis, _ in self._subfigure_axes:
             code += self._render_axis_in_groupplot(axis, output_unit)
         return code + "\\end{groupplot}\n"
+
+    def _render_subfigures(
+        self,
+        use_layers: bool,
+        verbose: bool = False,
+        output_unit: str | None = None,
+    ) -> str:
+        """The subfigures, and on top of them what the figure draws itself."""
+        from tikzfigure.core.figure import TikzFigure
+
+        own = self._has_own_objects()
+        names: list[str] = []
+        if use_layers:
+            names = self._all_layer_names() if own else self._shared_layer_names()
+        # an object of the figure can be between two subfigures, so all need a layer
+        all_on_layers = own and bool(names)
+        code = self._declare_shared_layers(names) if names else ""
+        if own:
+            self._check_names()
+            code += self._render_background_grid(bool(names))
+
+        cells = [cell[0] for cell in self._subfigure_grid.values()]
+        if any(isinstance(cell, TikzFigure) for cell in cells):
+            assert self._subfigure_rows is not None and self._subfigure_cols is not None
+            code += self._render_mixed_grid(
+                self._subfigure_rows,
+                self._subfigure_cols,
+                use_layers,
+                verbose,
+                output_unit,
+                all_on_layers,
+            )
+        else:
+            if self._subfigure_rows is None:
+                axes = self._render_subfigure_axes(output_unit)
+            else:
+                assert self._subfigure_cols is not None
+                axes = self._render_groupplot_grid(
+                    self._subfigure_rows, self._subfigure_cols, output_unit
+                )
+            code += self._axes_on_layer(axes) if all_on_layers else axes
+        if own:
+            code += self._render_objects(bool(names), verbose, output_unit)
+        return code
 
     def _add_tabs(self, tikz_script: str) -> str:
         tikz_script_new = ""
@@ -305,29 +423,7 @@ class FigureRenderMixin:
 
             subfig_tikz += self._render_definitions(output_unit)
 
-            if self._subfigure_rows is not None:
-                num_cols = self._subfigure_cols
-                assert num_cols is not None
-                num_rows = self._subfigure_rows
-
-                from tikzfigure.core.figure import TikzFigure
-
-                has_bare_subfigures = any(
-                    isinstance(item_data[0], TikzFigure)
-                    for item_data in self._subfigure_grid.values()
-                )
-
-                if has_bare_subfigures:
-                    subfig_tikz += self._render_mixed_grid(
-                        num_rows, num_cols, use_layers, verbose, output_unit
-                    )
-                else:
-                    subfig_tikz += self._render_groupplot_grid(
-                        num_rows, num_cols, output_unit
-                    )
-            else:
-                subfig_tikz += self._render_subfigure_axes(output_unit)
-
+            subfig_tikz += self._render_subfigures(use_layers, verbose, output_unit)
             subfig_tikz += "\\end{tikzpicture}"
             tikz_script = subfig_tikz
         elif figure_environment and (self._description or self._label):
@@ -339,11 +435,6 @@ class FigureRenderMixin:
         tikz_script = self._add_tabs(tikz_script)
         tikz_script = tikz_script.replace(r"% {\end foreach}", "")
         return tikz_script
-
-    def _figures(self) -> list[Any]:
-        """This figure and the ones in its grid."""
-        cells = [cell[0] for cell in self._subfigure_grid.values()]
-        return [self, *(cell for cell in cells if isinstance(cell, FigureRenderMixin))]
 
     def _needed_packages(self) -> list[str]:
         names = [name for fig in self._figures() for name in fig._extra_packages or []]
