@@ -169,18 +169,6 @@ class TikzFigure(
             return None
         return self._active_container_stack[-1]
 
-    # ------------------------------------------------------------- #
-    # Public methods
-
-    def _sync_node_counter_from_label(self, label: str | None) -> None:
-        """Advance the auto-label counter past an existing ``node<N>`` label."""
-        if label is None or not label.startswith("node"):
-            return
-        try:
-            self._node_counter = max(self._node_counter, int(label[4:]) + 1)
-        except ValueError:
-            return
-
     def _assign_auto_node_label(self, node: Node) -> None:
         """Assign the next auto-generated node label when needed."""
         if node.label == "":
@@ -491,7 +479,6 @@ class TikzFigure(
                 )
             node = x
             self._assign_auto_node_label(node)
-            self._sync_node_counter_from_label(node.label)
             active_container = self._current_container()
             if active_container is not None:
                 return active_container.add_node(node)
@@ -1182,6 +1169,18 @@ class TikzFigure(
             self._load_tikz_code(self._tikz_code)
 
     # ------------------------------------------------------------- #
+    # Public methods
+
+    def _sync_node_counter_from_label(self, label: str | None) -> None:
+        """Advance the auto-label counter past an existing ``node<N>`` label."""
+        if label is None or not label.startswith("node"):
+            return
+        try:
+            self._node_counter = max(self._node_counter, int(label[4:]) + 1)
+        except ValueError:
+            return
+
+    # ------------------------------------------------------------- #
     # Private methods
 
     @staticmethod
@@ -1716,7 +1715,6 @@ class TikzFigure(
 
         copied._user_supplied_label = copied.label != ""
         self._assign_auto_node_label(copied)
-        self._sync_node_counter_from_label(copied.label)
         self.layers.add_item(item=copied, layer=copied.layer or 0, verbose=verbose)
         return copied
 
@@ -1736,7 +1734,6 @@ class TikzFigure(
         for item in items:
             if isinstance(item, Node):
                 self._assign_auto_node_label(item)
-                self._sync_node_counter_from_label(item.label)
             self.layers.add_item(item=item, layer=layer, verbose=verbose)
 
     def colorlet(
@@ -2248,8 +2245,6 @@ class TikzFigure(
         if label is None:
             label = f"node{self._node_counter}"
             self._node_counter += 1
-        else:
-            self._sync_node_counter_from_label(label)
 
         matrix = Matrix(
             rows=rows,
@@ -2340,8 +2335,6 @@ class TikzFigure(
         if label is None:
             label = f"node{self._node_counter}"
             self._node_counter += 1
-        else:
-            self._sync_node_counter_from_label(label)
 
         fit = Fit(
             targets=resolved_targets,
