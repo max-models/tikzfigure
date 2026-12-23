@@ -22,6 +22,11 @@ from tikzfigure.math import Expr
 from tikzfigure.options import OptionInput
 
 
+def foreach(variable: str, values: str, body: str) -> str:
+    """The code of a loop; the comment at its end is for the indentation."""
+    return f"\\foreach \\{variable} in {{{values}}}{{\n{body}}}% {{\\end foreach}}\n"
+
+
 class LoopVariable(Expr):
     """Expression-like handle returned by :class:`Loop` context managers.
 
@@ -472,8 +477,7 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
         Args:
             body: The code to repeat, ending with a newline.
         """
-        head = f"\\foreach \\{self.variable} in {{{self._render_values()}}}"
-        return f"{head}{{\n{body}}}% {{\\end foreach}}\n"
+        return foreach(self.variable, self._render_values(), body)
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Generate the TikZ ``\\foreach`` code for this loop.

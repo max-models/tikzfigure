@@ -12,7 +12,7 @@ from tikzfigure.core.automatic_labels import (
     unneeded_labels,
 )
 from tikzfigure.core.axis import Axis2D
-from tikzfigure.core.axis_range import render_axis_range
+from tikzfigure.core.axis_range import has_plot, render_axis_range
 from tikzfigure.core.constants import TAB
 from tikzfigure.core.latex_packages import find_requirements
 from tikzfigure.core.layer import Tikzlayer
@@ -280,11 +280,11 @@ class FigureRenderMixin:
 
         tikz_script += self._render_definitions(output_unit)
 
-        layers = self._layer_names() if use_layers else []
-        content = self._render_content(bool(layers), verbose, output_unit)
         axis_range = ""
-        if self.ndim == 3 and content.strip() and "\\addplot" not in content:
-            axis_range = render_axis_range(self._items(), output_unit)
+        items = self._items()
+        if self.ndim == 3 and (items or self._grid):
+            if not self.axes and not has_plot(items):
+                axis_range = render_axis_range(items, output_unit)
 
         if self.ndim == 3:
             tikz_script += "\\begin{axis}[\n"
@@ -302,12 +302,13 @@ class FigureRenderMixin:
             tikz_script += f"{TAB}]\n"
             tikz_script += axis_range
 
+        layers = self._layer_names() if use_layers else []
         if layers:
             tikz_script += "% Define the layers library\n"
             for name in layers:
                 tikz_script += f"\\pgfdeclarelayer{{{name}}}\n"
             tikz_script += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
-        tikz_script += content
+        tikz_script += self._render_content(bool(layers), verbose, output_unit)
 
         if self.ndim == 3:
             tikz_script += "\\end{axis}\n"
