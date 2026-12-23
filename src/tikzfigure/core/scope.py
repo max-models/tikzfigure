@@ -13,6 +13,7 @@ from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
 from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
+from tikzfigure.core.restore import nodes_by_label, restore_nodes
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.core.spy import (
     Spy,
@@ -439,20 +440,14 @@ class Scope(ItemContainer, FigurePathMixin, TikzObject):
             options=restored.get("options"),
             **restored.get("kwargs", {}),
         )
-        local_lookup: dict[str, Node | Coordinate] = dict(node_lookup or {})
-        for item_data in restored.get("items", []):
+        items_data = restore_nodes(restored.get("items", []))
+        local_lookup = {**(node_lookup or {}), **nodes_by_label(items_data)}
+        for item_data in items_data:
+            if isinstance(item_data, (Node, Coordinate)):
+                scope._append(item_data)
+                continue
             item_type = item_data.get("type")
-            if item_type == "Node":
-                node = Node.from_dict(item_data)
-                scope._append(node)
-                if node.label is not None:
-                    local_lookup[node.label] = node
-            elif item_type == "Coordinate":
-                coord = Coordinate.from_dict(item_data)
-                scope._append(coord)
-                if coord.label:
-                    local_lookup[coord.label] = coord
-            elif item_type == "Path":
+            if item_type == "Path":
                 scope._append(TikzPath.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Loop":
                 scope._append(Loop.from_dict(item_data, node_lookup=local_lookup))

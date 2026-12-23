@@ -409,7 +409,12 @@ class TikzPath(TikzObject):
         nodes = []
         for node_data in restored.get("nodes", []):
             if node_data["type"] in ("NodeRef", "CoordinateRef"):
-                nodes.append(node_lookup[node_data["label"]])
+                label = node_data["label"]
+                if label not in node_lookup:
+                    raise ValueError(
+                        f"A path refers to the node {label!r}, which is not saved with it."
+                    )
+                nodes.append(node_lookup[label])
             elif node_data["type"] == "TikzCoordinate":
                 nodes.append(TikzCoordinate.from_dict(node_data))
         kwargs = restored.get("kwargs", {})
