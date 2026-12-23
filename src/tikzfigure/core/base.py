@@ -2,7 +2,11 @@ import inspect
 from typing import Any
 
 from tikzfigure.core.object_repr import object_repr
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.options import OptionInput, OptionValue, normalize_options
 
 
@@ -42,9 +46,9 @@ class TikzObject:
         """
         self._label = label
         self._comment = comment
-        self._layer = layer
+        self._layer = plain_value(layer)
         self._options = normalize_options(options)
-        self._kwargs = kwargs
+        self._kwargs = plain_value(kwargs)
 
     @property
     def label(self) -> str | None:

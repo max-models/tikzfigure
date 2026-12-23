@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tikzfigure.core.serialization import plain_value
+
 # Conversion factors: 1 <unit> = N pt
 _TO_PT: dict[str, float] = {
     "pt": 1.0,
@@ -20,7 +22,7 @@ class TikzDimension:
     """A TikZ dimension value with a unit, e.g. 2.5cm or 10pt."""
 
     def __init__(self, value: float, unit: str) -> None:
-        self.value = value
+        self.value = plain_value(value)
         self.unit = unit
 
     def to(self, target_unit: str) -> TikzDimension:

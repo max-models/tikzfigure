@@ -2,7 +2,11 @@ from typing import Any
 
 from tikzfigure.core.base import TikzObject
 from tikzfigure.core.coordinate import PositionInput, TikzCoordinate
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.options import OptionInput
 
 
@@ -45,7 +49,7 @@ class Circle(TikzObject):
 
         self._center = TikzCoordinate(center, layer=layer)
 
-        self._radius = radius
+        self._radius = plain_value(radius)
         self._tikz_command = tikz_command
 
         super().__init__(

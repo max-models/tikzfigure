@@ -4,7 +4,11 @@ from typing import Any
 from tikzfigure.core.base import TikzObject
 from tikzfigure.core.coordinate import TikzCoordinate
 from tikzfigure.core.path import TikzPath
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.options import OptionInput, normalize_options
 
 
@@ -143,7 +147,7 @@ class Plot2D(TikzObject):
         precision = self._precision
 
         def number(value: Any) -> str:
-            return format_number(value, precision)
+            return format_number(plain_value(value), precision)
 
         if self._meta is None:
             points = (f"({number(x)},{number(y)})" for x, y in zip(self.x, self.y))

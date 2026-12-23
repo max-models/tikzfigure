@@ -1,8 +1,29 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 _SERIALIZED_TYPE_KEY = "__tikzfigure_serialized_type__"
+
+
+def plain_value(value: Any) -> Any:
+    """Turn NumPy numbers into ones of Python, and arrays into lists.
+
+    Also the ones in a list, tuple or dictionary. NumPy need not be installed. Any
+    other value is returned as it is.
+    """
+    if type(value) in (list, tuple):
+        return type(value)(map(plain_value, value))
+    if type(value) is dict:
+        return {plain_value(key): plain_value(item) for key, item in value.items()}
+    if not (hasattr(value, "dtype") and hasattr(value, "tolist")):
+        return value
+    if getattr(value, "ndim", 0):
+        return [plain_value(item) for item in value]
+    if value.dtype.kind == "f":
+        # float32(0.1) is written as 0.1, but its item() is 0.10000000149011612
+        return float(str(value))
+    return value.item()
 
 
 def serialize_tikz_value(value: object) -> object:
@@ -16,6 +37,7 @@ def serialize_tikz_value(value: object) -> object:
     from tikzfigure.styles import TikzStyle
     from tikzfigure.units import TikzDimension
 
+    value = plain_value(value)
     if isinstance(value, TikzArrow):
         return {
             _SERIALIZED_TYPE_KEY: "TikzArrow",
@@ -62,7 +84,9 @@ def serialize_tikz_value(value: object) -> object:
     if isinstance(value, tuple):
         return tuple(serialize_tikz_value(item) for item in value)
     if isinstance(value, Mapping):
-        return {key: serialize_tikz_value(item) for key, item in value.items()}
+        return {
+            plain_value(key): serialize_tikz_value(item) for key, item in value.items()
+        }
     return value
 
 
@@ -108,4 +132,4 @@ def deserialize_tikz_value(value: object) -> object:
     return value
 
 
-__all__ = ["deserialize_tikz_value", "serialize_tikz_value"]
+__all__ = ["deserialize_tikz_value", "plain_value", "serialize_tikz_value"]

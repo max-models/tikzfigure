@@ -12,7 +12,11 @@ from tikzfigure.core.coordinate import (
 from tikzfigure.core.graphics import AxisGraphics
 from tikzfigure.core.plot import Plot2D
 from tikzfigure.core.raw import RawTikz
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.core.spy import Spy, SpyLibrary
 from tikzfigure.options import OptionInput
 
@@ -234,7 +238,7 @@ class Axis2D(TikzObject):
             **kwargs,
         )
 
-        # Validate limits
+        xlim, ylim, xlog, ylog = plain_value((xlim, ylim, xlog, ylog))
         self._validate_limits(xlim, "xlim")
         self._validate_limits(ylim, "ylim")
         self._validate_log_flag(xlog, "xlog")
@@ -248,8 +252,10 @@ class Axis2D(TikzObject):
         self._xlog = xlog
         self._ylog = ylog
         self._grid = grid
-        self._width: str | None = self._normalize_dimension(width, "width")
-        self._height: str | None = self._normalize_dimension(height, "height")
+        self._width: str | None = self._normalize_dimension(plain_value(width), "width")
+        self._height: str | None = self._normalize_dimension(
+            plain_value(height), "height"
+        )
         self._plots: list[Plot2D] = []
         self._items: list[Coordinate | Spy] = []
         self._extras: list[AxisGraphics | RawTikz] = []
@@ -368,8 +374,9 @@ class Axis2D(TikzObject):
         Raises:
             TypeError: If values are not numeric.
         """
-        self._validate_limits((min_val, max_val), "xlim")
-        self._xlim = (min_val, max_val)
+        limits = plain_value((min_val, max_val))
+        self._validate_limits(limits, "xlim")
+        self._xlim = limits
 
     def set_ylim(self, min_val: float, max_val: float) -> None:
         """Set y-axis limits.
@@ -381,8 +388,9 @@ class Axis2D(TikzObject):
         Raises:
             TypeError: If values are not numeric.
         """
-        self._validate_limits((min_val, max_val), "ylim")
-        self._ylim = (min_val, max_val)
+        limits = plain_value((min_val, max_val))
+        self._validate_limits(limits, "ylim")
+        self._ylim = limits
 
     def set_xlog(self, enabled: bool) -> None:
         """Enable or disable logarithmic scaling on x-axis."""
@@ -424,6 +432,7 @@ class Axis2D(TikzObject):
         """
         if axis not in ("x", "y"):
             raise ValueError(f"axis must be 'x' or 'y', got {axis}")
+        positions, labels = plain_value((positions, labels))
         if not positions:
             raise ValueError("positions list cannot be empty")
         if labels is not None and len(labels) != len(positions):
@@ -746,12 +755,16 @@ class Axis2D(TikzObject):
         kwargs = restored.get("kwargs", {})
         if not isinstance(kwargs, dict):
             raise TypeError("Serialized axis kwargs must deserialize to a dict.")
+        xlim, ylim = (  # JSON has no tuples
+            None if limits is None else tuple(limits)
+            for limits in (restored.get("xlim"), restored.get("ylim"))
+        )
         axis = cls(
             xlabel=restored.get("xlabel", ""),
             ylabel=restored.get("ylabel", ""),
             title=restored.get("title", ""),
-            xlim=restored.get("xlim"),
-            ylim=restored.get("ylim"),
+            xlim=xlim,
+            ylim=ylim,
             xlog=restored.get("xlog", False),
             ylog=restored.get("ylog", False),
             grid=restored.get("grid", True),

@@ -29,6 +29,7 @@ from tikzfigure.core.path import TikzPath
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.rectangle import Rectangle
 from tikzfigure.core.scope import Scope
+from tikzfigure.core.serialization import plain_value
 from tikzfigure.units import TikzDimension
 
 if TYPE_CHECKING:
@@ -56,6 +57,7 @@ def literal(value: Any) -> str:
     Strings containing backslashes become raw strings, which keeps generated
     TikZ readable (``r"\\draw (0,0);"`` rather than escaped backslashes).
     """
+    value = plain_value(value)
     if isinstance(value, TikzDimension):
         return f"TikzDimension({literal(value.value)}, {literal(value.unit)})"
     if isinstance(value, TikzCoordinate):
@@ -248,7 +250,7 @@ class _FigureCodegen:
         }
         kwargs = {
             key: value
-            for key, value in init_kwargs().items()
+            for key, value in plain_value(init_kwargs()).items()
             if value is not None
             and value != []
             and defaults.get(key, object()) != value

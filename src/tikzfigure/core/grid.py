@@ -2,7 +2,11 @@ from typing import Any
 
 from tikzfigure.core.base import TikzObject
 from tikzfigure.core.coordinate import PositionInput, TikzCoordinate
-from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
+from tikzfigure.core.serialization import (
+    deserialize_tikz_value,
+    plain_value,
+    serialize_tikz_value,
+)
 from tikzfigure.options import OptionInput
 
 
@@ -51,7 +55,7 @@ class Grid(TikzObject):
         self._corner1 = TikzCoordinate(corner1, layer=layer)
         self._corner2 = TikzCoordinate(corner2, layer=layer)
 
-        self._step = step
+        self._step = plain_value(step)
         self._tikz_command = tikz_command
 
         super().__init__(

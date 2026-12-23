@@ -8,6 +8,7 @@ from typing import Any
 
 from tikzfigure.core.coordinate import Coordinate, TikzCoordinate
 from tikzfigure.core.node import Node
+from tikzfigure.core.serialization import plain_value
 from tikzfigure.math import Expr
 from tikzfigure.options import normalize_options
 from tikzfigure.units import TikzDimension
@@ -30,7 +31,8 @@ def _format(value: object, output_unit: str | None) -> str:
 
 
 def _plain(value: Any) -> Any:
-    """Turn expressions and NumPy numbers into text, which can be saved."""
+    """Turn expressions into text, which can be saved."""
+    value = plain_value(value)
     if type(value) in (int, float, str) or isinstance(value, TikzDimension):
         return value
     return str(value)
