@@ -29,10 +29,6 @@ class Tikzlayer:
         self.label: int | str = label
         self.items: list[Any] = []
 
-    def __repr__(self) -> str:
-        """The class name and the arguments that are set, on one line."""
-        return object_repr(self)
-
     def add(self, item: Any) -> None:
         """Append a TikZ object to this layer.
 
@@ -123,6 +119,10 @@ class Tikzlayer:
             A list of :class:`TikzPath` objects belonging to this layer.
         """
         return self._get_items_by_type(TikzPath)
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
 
 class LayerCollection:
