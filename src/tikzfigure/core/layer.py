@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.coordinate import Coordinate
@@ -6,6 +6,7 @@ from tikzfigure.core.node import Node
 from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.placement import Place, set_place
+from tikzfigure.core.references import defined_names, references
 
 if TYPE_CHECKING:
     from tikzfigure.core.axis import Axis2D
@@ -47,8 +48,8 @@ class Tikzlayer:
     def get_reqs(self, node_layers: "NodeLayers") -> set[int | str]:
         """Return the set of layer labels this layer depends on.
 
-        Inspects every :class:`TikzPath` in this layer, also in its scopes and
-        loops, and collects the layers that draw the nodes of the path.
+        Collects the layers that draw the nodes its items refer to, also the items
+        in its scopes and loops.
 
         Args:
             node_layers: The layers that draw each node of the figure.
@@ -57,23 +58,16 @@ class Tikzlayer:
             A set of layer labels that must be rendered before this layer.
         """
 
-        def _iter_paths(items: list[Any]) -> list[TikzPath]:
-            paths: list[TikzPath] = []
+        def _references(items: list[Any]) -> Iterator[Node | Coordinate | str]:
             for item in items:
-                if isinstance(item, TikzPath):
-                    paths.append(item)
-                nested_items = getattr(item, "items", None)
-                if nested_items is not None:
-                    paths.extend(_iter_paths(nested_items))
-            return paths
+                yield from references(item)
+                yield from _references(getattr(item, "items", None) or [])
 
         reqs: set[int | str] = set()
-        for path in _iter_paths(self.items):
-            for node in path._nodes:
-                if isinstance(node, (Node, Coordinate)):
-                    drawn_on = node_layers.find(node)
-                    if drawn_on and self.label not in drawn_on:
-                        reqs.add(drawn_on[0])
+        for node in _references(self.items):
+            drawn_on = node_layers.find(node)
+            if drawn_on and self.label not in drawn_on:
+                reqs.add(drawn_on[0])
         return reqs
 
     def generate_tikz(
@@ -144,7 +138,7 @@ class Tikzlayer:
 
 
 class NodeLayers:
-    """The layers that draw the nodes and coordinates of a figure.
+    """The layers that draw the nodes of a figure, and whatever else has a name.
 
     A node in a scope or loop is drawn on the layer of the outermost one, whatever
     its own ``layer`` says.
@@ -154,21 +148,27 @@ class NodeLayers:
         for item in items:
             if isinstance(item, (Node, Coordinate)):
                 self._by_object.setdefault(id(item), []).append(layer)
-                if item.label:
-                    self._by_label.setdefault(item.label, []).append(layer)
+            for name in defined_names(item):
+                self._by_name.setdefault(name, []).append(layer)
             self._add(getattr(item, "items", None) or [], layer)
 
     def __init__(self, layers: "Sequence[Tikzlayer]") -> None:
         """Find the nodes on *layers*, also in their scopes and loops."""
         self._by_object: dict[int, list[int | str]] = {}
-        self._by_label: dict[str, list[int | str]] = {}
+        self._by_name: dict[str, list[int | str]] = {}
         for layer in layers:
             self._add(layer.items, layer.label)
 
-    def find(self, node: Node | Coordinate) -> list[int | str]:
-        """Return the layers that draw *node*, or else a node with its label."""
-        found = self._by_object.get(id(node))
-        return found or self._by_label.get(node.label or "", [])
+    def find(self, node: Node | Coordinate | str) -> list[int | str]:
+        """Return the layers that draw *node*, or else one with its name.
+
+        A name can end in an anchor, as in ``a.north``. A node called just that goes
+        first.
+        """
+        if not isinstance(node, str):
+            found = self._by_object.get(id(node))
+            return found or self._by_name.get(node.label or "", [])
+        return self._by_name.get(node) or self._by_name.get(node.rpartition(".")[0], [])
 
 
 class LayerCollection:
@@ -194,7 +194,7 @@ class LayerCollection:
         self._layers: dict[int | str, Tikzlayer] = {}
 
     def draw_order(self) -> list[Tikzlayer]:
-        """Return the layers in an order in which paths come after their nodes.
+        """Return the layers in an order in which nodes come before what needs them.
 
         Raises:
             AssertionError: If layers need each other.
