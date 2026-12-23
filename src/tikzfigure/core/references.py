@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
-from typing import Any
+from collections import Counter
+from collections.abc import Collection, Iterator, Sequence
+from typing import Any, NoReturn
 
 from tikzfigure.core.coordinate import Coordinate
 from tikzfigure.core.fit import Fit
@@ -94,7 +95,10 @@ def references(item: Any) -> list[Node | Coordinate | str]:
     elif isinstance(item, (Node, Fit, Matrix)):
         found += _names_in_options(item.tikz_options())
         if isinstance(item, Fit):
-            found += item.targets
+            found += [
+                target if node is None else node
+                for target, node in zip(item.targets, item.nodes)
+            ]
         elif isinstance(item, Matrix):
             for arrow in item.arrows:
                 ends = (arrow["source"], arrow["target"])
@@ -120,65 +124,87 @@ class PictureNames:
         """Find the names.
 
         Args:
-            own: The items of the figure itself.
+            own: The items of the figure itself, in the order in which they are drawn.
             subfigures: The items of each subfigure.
         """
         self._own = own
         self._own_names = {n for item in _with_nested(own) for n in defined_names(item)}
-        self._owners: dict[str, set[int]] = {}
-        self._nodes: dict[str, Node | Coordinate] = {}
+        self._count: Counter[str] = Counter()  # only of what is in the subfigures
+        #: The nodes and coordinates in the subfigures, by label.
+        self.subfigure_nodes: dict[str, Node | Coordinate] = {}
         self._in_subfigures: set[int] = set()
-        for number, items in enumerate(subfigures):
+        for items in subfigures:
             for item in _with_nested(items):
-                for name in defined_names(item):
-                    self._owners.setdefault(name, set()).add(number)
+                self._count.update(defined_names(item))
                 if isinstance(item, (Node, Coordinate)):
                     self._in_subfigures.add(id(item))
-                    self._nodes.setdefault(item.label or "", item)
+                    if item.label:
+                        self.subfigure_nodes.setdefault(item.label, item)
+
+    @staticmethod
+    def _refuse(name: str) -> NoReturn:
+        raise ValueError(
+            f"The figure refers to {name!r} in a subfigure, but several nodes of "
+            "the picture have this name. Give the node a label that no other has."
+        )
 
     def is_in_subfigure(self, node: Any) -> bool:
         """Whether *node* is an object of a subfigure."""
         return id(node) in self._in_subfigures
 
-    def check(self, target: Node | Coordinate | str) -> None:
+    def check(self, node: Node | Coordinate) -> None:
         """Refuse a node of a subfigure that TikZ cannot tell from another one.
 
         Raises:
             ValueError: If another node of the picture has the same name.
         """
-        name = target if isinstance(target, str) else target.label or ""
-        if name not in self._owners and isinstance(target, str):
-            name = name.rpartition(".")[0]  # with an anchor
-        owners = len(self._owners.get(name, ()))
-        if isinstance(target, str):
-            owners = 0 if name in self._own_names else owners
-        elif not self.is_in_subfigure(target):
-            return
-        elif name in self._own_names:
-            owners += 1
-        if owners > 1:
-            raise ValueError(
-                f"The figure refers to {name!r} in a subfigure, but several nodes of "
-                "the picture have this name. Give the node a label that no other has."
-            )
+        name = node.label or ""
+        if self.is_in_subfigure(node) and (
+            self._count[name] > 1 or name in self._own_names
+        ):
+            self._refuse(name)
 
-    def check_references(self) -> None:
-        """Refuse what the figure draws to a node that TikZ cannot tell from others.
+    def _check_text(self, name: str, drawn: Collection[str]) -> None:
+        """The same for a name in an option, which means a node in *drawn* first."""
+        if name not in self._count and name not in self._own_names:
+            name = name.rpartition(".")[0]  # with an anchor
+        if name in drawn:
+            return
+        if self._count[name] > 1 or (self._count[name] and name in self._own_names):
+            self._refuse(name)
+
+    def check_nodes(self) -> None:
+        """Refuse the nodes the figure refers to that a name does not tell apart.
 
         Raises:
             ValueError: If another node of the picture has the same name.
         """
         for item in _with_nested(self._own):
             for target in references(item):
-                self.check(target)
+                if not isinstance(target, str):
+                    self.check(target)
+
+    def check_names(self) -> None:
+        """Do :meth:`check_nodes`, and the same for the names in options.
+
+        Raises:
+            ValueError: If another node of the picture has the same name.
+        """
+        self.check_nodes()
+        drawn: set[str] = set()
+        for item in _with_nested(self._own):
+            drawn.update(defined_names(item))
+            for target in references(item):
+                if isinstance(target, str):
+                    self._check_text(target, drawn)
 
     def find(self, label: str) -> Node | Coordinate | None:
         """Return the node of a subfigure with this label, if there is one.
 
         Raises:
-            ValueError: If nodes in several subfigures have it.
+            ValueError: If several nodes in subfigures have it.
         """
-        if label not in self._nodes:
-            return None
-        self.check(label)
-        return self._nodes[label]
+        node = self.subfigure_nodes.get(label)
+        if node is not None:
+            self.check(node)
+        return node

@@ -1198,6 +1198,11 @@ class TikzFigure(
         if self._tikz_code:
             self._load_tikz_code(self._tikz_code)
 
+    def _check_names(self) -> None:
+        """Refuse names that lead TikZ to another node than the figure means."""
+        items = [item for layer in self.layers.draw_order() for item in layer.items]
+        PictureNames(items, self._subfigure_items()).check_names()
+
     # ------------------------------------------------------------- #
     # Public methods
 
@@ -1406,7 +1411,13 @@ class TikzFigure(
         Returns:
             A dictionary capturing all figure settings, layers, variables,
             and colors, suitable for round-tripping via :meth:`from_dict`.
+
+        Raises:
+            ValueError: If the figure refers to a node of a subfigure, and another
+                node of the picture has the same name.
         """
+        if self._subfigure_grid and self._has_own_objects():
+            self._picture_names().check_nodes()  # saved as names
         layers_dict: dict[Any, list[dict[str, Any]]] = {}
         for layer_label, layer in self._layers.layers.items():
             layers_dict[layer_label] = [item.to_dict() for item in layer.items]
@@ -1525,9 +1536,7 @@ class TikzFigure(
             fig._subfigure_grid[(row, column)] = (item, *entry["size"])
         fig._subfigure_position = len(fig._subfigure_grid)
         node_lookup = {
-            **nodes_by_label(
-                [item for items in fig._subfigure_items() for item in items]
-            ),
+            **fig._picture_names().subfigure_nodes,
             **nodes_by_label(
                 [item for items in layers_data.values() for item in items]
             ),
@@ -2291,6 +2300,7 @@ class TikzFigure(
             raise ValueError("targets parameter must be a list of nodes/coordinates.")
 
         resolved_targets: list[str] = []
+        nodes: dict[str, Node | Coordinate] = {}
         for target in targets:
             if isinstance(target, (Node, Coordinate)):
                 self._picture_names().check(target)
@@ -2299,13 +2309,15 @@ class TikzFigure(
                         "Fit targets must reference labeled nodes/coordinates."
                     )
                 resolved_targets.append(target.label)
+                nodes[target.label] = target
             elif isinstance(target, str):
                 try:
-                    resolved_targets.append(self._get_node(target).label or "")
+                    nodes[target] = self._get_node(target)
+                    resolved_targets.append(target)
                 except ValueError:
                     if "." in target:
                         label_part, _anchor_part = target.rsplit(".", 1)
-                        self._get_node(label_part)
+                        nodes[label_part] = self._get_node(label_part)
                         resolved_targets.append(target)
                     else:
                         raise
@@ -2320,6 +2332,7 @@ class TikzFigure(
 
         fit = Fit(
             targets=resolved_targets,
+            node_lookup=nodes,
             content=content,
             label=label,
             comment=comment,

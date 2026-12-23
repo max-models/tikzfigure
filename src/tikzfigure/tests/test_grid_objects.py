@@ -227,10 +227,86 @@ def test_names_in_options() -> None:
     fig.add_node(0, 0, label="b", content="OWN")
     fig.add_node(content="C", right_of="b")
     fig.add_node(content="C", right_of="b.north")
-    fig.generate_tikz()  # its own node goes first, here and in TikZ
+    fig.generate_tikz()  # an own node that is drawn before goes first
     fig.add_node(content="C", right_of="a.north")
     with pytest.raises(ValueError, match="refers to 'a'"):
         fig.generate_tikz()
+    fig, first, _ = two_subfigures()
+    first.add_node(0, 0, label="a", content="A")
+    fig.add_node(content="C", right_of="a")
+    fig.generate_tikz()
+    fig.add_node(0, 0, label="a", content="OWN")  # after what refers to it
+    with pytest.raises(ValueError, match="refers to 'a'"):
+        fig.generate_tikz()
+
+
+def test_own_nodes_can_share_automatic_labels() -> None:
+    fig, *subfigures = two_subfigures()
+    for sub in subfigures:
+        sub.add_node(0, 0, content="A")
+        sub.add_matrix([["x", "y"]], label="m")
+    own = fig.add_node(0, 0, content="OWN")
+    own.right_of(content="BESIDE")
+    fig.add_fit([own], options=["draw"])
+    fig.draw([own, (0, 1)], layer=1)
+    assert fig.copy().generate_tikz() == fig.generate_tikz()
+
+
+def test_two_nodes_of_one_subfigure_with_a_name() -> None:
+    fig, first, _ = two_subfigures()
+    node = first.add_node(0, 0, label="s", content="A")
+    with first.scope() as scope:
+        scope.add_node(5, 0, label="s", content="B")
+    with pytest.raises(ValueError, match="refers to 's'"):
+        fig.draw(["s", (0, 3)])
+    fig.draw([node, (0, 3)])
+    with pytest.raises(ValueError, match="refers to 's'"):
+        fig.generate_tikz()
+
+
+@pytest.mark.parametrize("where", ["figure", "scope", "loop"])
+def test_a_figure_with_a_shared_name_is_not_saved(where) -> None:
+    fig, first, _ = two_subfigures()
+    with first.scope() as inner:
+        node = inner.add_node(0, 0, label="s", content="A")
+    target = {
+        "figure": lambda: fig,
+        "scope": fig.scope,
+        "loop": lambda: fig.loop("i", [1]),
+    }[where]()
+    target.draw([node, (0, 3)])
+    fig.copy()
+    fig.add_node(3, 3, label="s", content="OWN")
+    for save in (fig.copy, fig.to_dict, fig.generate_tikz):
+        with pytest.raises(ValueError, match="refers to 's'"):
+            save()
+
+
+@pytest.mark.parametrize("target", ["object", "s", "s.north"])
+@pytest.mark.parametrize("layer", [-1, 0, 1])
+@pytest.mark.parametrize("copied", [False, True])
+def test_a_fit_keeps_its_node(target, layer, copied) -> None:
+    fig, first, _ = two_subfigures()
+    node = first.add_node(0, 0, label="s", content="A")
+    fig.add_fit([node if target == "object" else target])
+    if copied:
+        fig = fig.copy()
+    fig.generate_tikz()
+    fig.add_node(3, 3, label="s", content="OWN", layer=layer)
+    with pytest.raises(ValueError, match="refers to 's'"):
+        fig.generate_tikz()
+
+
+@pytest.mark.latex
+@pdflatex
+def test_a_name_in_an_option_is_the_own_node_on_another_layer(tmp_path) -> None:
+    fig, first, _ = two_subfigures()
+    first.add_node(0, 0, label="a", content="A")
+    fig.add_node(content="C", right_of="a", node_distance="1cm")
+    fig.add_node(3, 3, label="a", content="OWN", layer=1)
+    words = drawn(fig, tmp_path / "a.pdf")
+    assert words["C"].x - words["OWN"].x == pytest.approx(1, abs=0.05)
+    assert words["C"].y == pytest.approx(words["OWN"].y, abs=0.05)
 
 
 @pytest.mark.latex
