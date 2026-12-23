@@ -19,6 +19,18 @@ CoordinateTuple2D: TypeAlias = tuple[CoordinateValue, CoordinateValue]
 CoordinateTuple3D: TypeAlias = tuple[CoordinateValue, CoordinateValue, CoordinateValue]
 
 
+def _is_bracketed(text: str) -> bool:
+    """Whether the first and the last character are one pair of round brackets."""
+    if not (text.startswith("(") and text.endswith(")")):
+        return False
+    depth = 0
+    for i, char in enumerate(text):
+        depth += (char == "(") - (char == ")")
+        if depth == 0:
+            return i == len(text) - 1
+    return False
+
+
 class TikzCoordinate(TikzObject):
     """A bare coordinate point (no drawn node) in a TikZ figure.
 
@@ -123,11 +135,7 @@ class TikzCoordinate(TikzObject):
         if isinstance(value, TikzDimension):
             return str(value.to(output_unit)) if output_unit is not None else str(value)
         value_str = str(value)
-        if (
-            value_str.startswith("(")
-            and value_str.endswith(")")
-            and not value_str.startswith("((")
-        ):
+        if _is_bracketed(value_str) and not value_str.startswith("(("):
             value_str = value_str[1:-1]
         return value_str
 

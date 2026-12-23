@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 from tikzfigure.core.base import TikzObject
@@ -229,12 +230,17 @@ class TikzPath(TikzObject):
                 else:
                     label_list.append(f"({node.label})")
             elif isinstance(node, TikzCoordinate):
+                from tikzfigure.parser.syntax import unbrace_component
+
                 parts = []
                 for component in node.coordinate:
                     formatted = TikzCoordinate._format_component(component, output_unit)
-                    # PGF math expressions (e.g. sin(0)) must be braced, or
-                    # TikZ misparses the enclosing parens as a node name.
-                    if isinstance(component, Expr):
+                    # TikZ ends a coordinate at the first closing bracket, and a
+                    # component at the first comma.
+                    is_cut = re.search(r"[(),]", formatted) and (
+                        unbrace_component(formatted) == formatted
+                    )
+                    if isinstance(component, Expr) or is_cut:
                         formatted = f"{{{formatted}}}"
                     parts.append(formatted)
                 label_list.append(f"({', '.join(parts)})")
