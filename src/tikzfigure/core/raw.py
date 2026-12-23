@@ -1,5 +1,7 @@
 from typing import Any
 
+from tikzfigure.core.object_repr import object_repr
+
 
 class RawTikz:
     """A verbatim TikZ code block inserted directly into the figure output.
@@ -61,3 +63,7 @@ class RawTikz:
         if not isinstance(other, RawTikz):
             return NotImplemented
         return self.to_dict() == other.to_dict()
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)

@@ -2,6 +2,7 @@ from typing import Any
 
 from tikzfigure.core.coordinate import Coordinate
 from tikzfigure.core.node import Node
+from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.path import TikzPath
 
 
@@ -118,6 +119,10 @@ class Tikzlayer:
             A list of :class:`TikzPath` objects belonging to this layer.
         """
         return self._get_items_by_type(TikzPath)
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)
 
 
 class LayerCollection:

@@ -1,5 +1,7 @@
 from typing import Any
 
+from tikzfigure.core.object_repr import object_repr
+
 
 class TikzWrapper:
     """A lightweight wrapper around a raw TikZ string with node-like metadata.
@@ -47,3 +49,7 @@ class TikzWrapper:
             The verbatim TikZ code passed at construction time.
         """
         return self.raw_tikz
+
+    def __repr__(self) -> str:
+        """The class name and the arguments that are set, on one line."""
+        return object_repr(self)

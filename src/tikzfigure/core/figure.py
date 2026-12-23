@@ -1,5 +1,6 @@
 import logging
 import os
+from collections import Counter
 from typing import Any, overload
 
 from tikzfigure.arrows import ArrowInput
@@ -3086,8 +3087,19 @@ class TikzFigure(
 
     # ------------------------------------------------------------- #
     def __repr__(self) -> str:
-        """Return the generated TikZ source as the object representation."""
-        return self.generate_tikz()
+        """A summary on one line; ``str(fig)`` is the TikZ source."""
+        objects = [
+            *self._variables,
+            *self._declared_functions,
+            *(item for layer in self.layers.layers.values() for item in layer.items),
+            *self._axes,
+            *(axis for axis, _ in self._subfigure_axes),
+            *(item[0] for item in self._subfigure_grid.values()),
+        ]
+        counts = Counter(type(item).__name__ for item in objects)
+        content = ", ".join(f"{n} {name}" for name, n in counts.items())
+        label = f" {self._label!r}" if self._label else ""
+        return f"<TikzFigure{label}: {content or 'empty'}>"
 
     def __str__(self) -> str:
         """Return the generated TikZ source as a string."""

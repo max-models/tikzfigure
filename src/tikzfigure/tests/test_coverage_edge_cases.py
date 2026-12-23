@@ -11,15 +11,7 @@ from tikzfigure.core.coordinate import TikzCoordinate, TikzVector
 
 
 class TestFigureReprStr:
-    """Test __repr__ and __str__ methods."""
-
-    def test_repr(self):
-        """Test that __repr__ returns valid TikZ code."""
-        fig = TikzFigure()
-        fig.add_node(x=0, y=0, label="A", content="A")
-        repr_str = repr(fig)
-        assert "\\begin{tikzpicture}" in repr_str
-        assert "\\end{tikzpicture}" in repr_str
+    """Test the __str__ method."""
 
     def test_str(self):
         """Test that __str__ returns valid TikZ code."""
@@ -28,12 +20,6 @@ class TestFigureReprStr:
         str_str = str(fig)
         assert "\\begin{tikzpicture}" in str_str
         assert "\\end{tikzpicture}" in str_str
-
-    def test_repr_equals_str(self):
-        """Test that repr and str generate the same output."""
-        fig = TikzFigure()
-        fig.add_node(x=1, y=1, label="C", content="C")
-        assert repr(fig) == str(fig)
 
 
 class TestAddNodeCoordinateInputs:
@@ -444,18 +430,18 @@ class TestIPythonExtensionModuleFunctions:
 class TestEdgeCasesInGeneration:
     """Test edge cases in figure generation."""
 
-    def test_generate_tikz_with_repr(self):
-        """Test that generate_tikz works and __repr__ uses it."""
+    def test_generate_tikz_with_str(self):
+        """Test that generate_tikz works and __str__ uses it."""
         fig = TikzFigure(label="fig:test")
         fig.add_node(x=0, y=0, label="A")
         fig.add_node(x=1, y=1, label="B")
         fig.draw(["A", "B"])
 
         tikz_code = fig.generate_tikz()
-        repr_code = repr(fig)
+        str_code = str(fig)
 
         assert "\\label{fig:test}" in tikz_code
-        assert repr_code == tikz_code
+        assert str_code == tikz_code
         assert "\\begin{figure}" in tikz_code
 
     def test_generate_tikz_with_description(self):
@@ -464,10 +450,10 @@ class TestEdgeCasesInGeneration:
         fig.add_node(x=0, y=0, label="A")
 
         tikz_code = fig.generate_tikz()
-        repr_code = repr(fig)
+        str_code = str(fig)
 
         assert "\\begin{figure}" in tikz_code
-        assert repr_code == tikz_code
+        assert str_code == tikz_code
 
     def test_str_with_complex_figure(self):
         """Test __str__ with a more complex figure."""
