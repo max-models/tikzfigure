@@ -1405,19 +1405,8 @@ class TikzFigure(
 
         return figure_to_python(self, name=name, header=header, verify=verify)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize this figure to a plain dictionary.
-
-        Returns:
-            A dictionary capturing all figure settings, layers, variables,
-            and colors, suitable for round-tripping via :meth:`from_dict`.
-
-        Raises:
-            ValueError: If the figure refers to a node of a subfigure, and another
-                node of the picture has the same name.
-        """
-        if self._subfigure_grid and self._has_own_objects():
-            self._picture_names().check_nodes()  # saved as names
+    def _as_dict(self) -> dict[str, Any]:
+        """:meth:`to_dict` without the check."""
         layers_dict: dict[Any, list[dict[str, Any]]] = {}
         for layer_label, layer in self._layers.layers.items():
             layers_dict[layer_label] = [item.to_dict() for item in layer.items]
@@ -1474,6 +1463,21 @@ class TikzFigure(
         if not isinstance(serialized, dict):
             raise TypeError("Serialized figure data must remain a dict.")
         return serialized
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this figure to a plain dictionary.
+
+        Returns:
+            A dictionary capturing all figure settings, layers, variables,
+            and colors, suitable for round-tripping via :meth:`from_dict`.
+
+        Raises:
+            ValueError: If the figure refers to a node of a subfigure, and another
+                node of the picture has the same name.
+        """
+        if self._subfigure_grid and self._has_own_objects():
+            self._picture_names().check_nodes()  # saved as names
+        return self._as_dict()
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "TikzFigure":
@@ -3071,7 +3075,7 @@ class TikzFigure(
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, TikzFigure):
             return NotImplemented
-        return self.to_dict() == other.to_dict()
+        return self._as_dict() == other._as_dict()
 
     # ------------------------------------------------------------- #
     def __repr__(self) -> str:

@@ -193,10 +193,13 @@ class PictureNames:
         self.check_nodes()
         drawn: set[str] = set()
         for item in _with_nested(self._own):
-            drawn.update(defined_names(item))
+            names = defined_names(item)
+            if isinstance(item, Matrix):  # its arrows come after its cells
+                drawn.update(names)
             for target in references(item):
                 if isinstance(target, str):
                     self._check_text(target, drawn)
+            drawn.update(names)
 
     def find(self, label: str) -> Node | Coordinate | None:
         """Return the node of a subfigure with this label, if there is one.

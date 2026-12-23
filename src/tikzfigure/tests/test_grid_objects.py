@@ -252,6 +252,44 @@ def test_own_nodes_can_share_automatic_labels() -> None:
     assert fig.copy().generate_tikz() == fig.generate_tikz()
 
 
+def test_a_node_beside_one_with_its_own_label() -> None:
+    fig, *subfigures = two_subfigures()
+    for sub in subfigures:
+        sub.add_node(0, 0, content="A")
+    fig.add_node(content="C", right_of="node0")  # is node0 too
+    with pytest.raises(ValueError, match="refers to 'node0'"):
+        fig.generate_tikz()
+
+
+def test_a_matrix_with_arrows_can_share_its_label() -> None:
+    fig, *subfigures = two_subfigures()
+    for figure in (fig, *subfigures):
+        matrix = figure.add_matrix([["x", "y"]], label="m")
+        matrix.arrow("m-1-1.east", (1, 2))
+    fig.generate_tikz()
+
+
+@pytest.mark.parametrize("container", ["scope", "loop"])
+def test_names_inside_a_scope_or_loop_of_the_figure(container) -> None:
+    def inside(fig: TikzFigure):
+        return fig.scope() if container == "scope" else fig.loop("i", [1])
+
+    fig, first, _ = two_subfigures()
+    node = first.add_node(0, 0, label="s", content="A")
+    fig.draw([node, (0, 3)])
+    fig.generate_tikz()
+    inside(fig).add_node(3, 3, label="s", content="OWN")
+    with pytest.raises(ValueError, match="refers to 's'"):
+        fig.generate_tikz()
+
+    fig, *subfigures = two_subfigures()
+    for sub in subfigures:
+        sub.add_node(0, 0, label="s", content="A")
+    inside(fig).add_node(content="C", right_of="s")
+    with pytest.raises(ValueError, match="refers to 's'"):
+        fig.generate_tikz()
+
+
 def test_two_nodes_of_one_subfigure_with_a_name() -> None:
     fig, first, _ = two_subfigures()
     node = first.add_node(0, 0, label="s", content="A")
@@ -277,6 +315,7 @@ def test_a_figure_with_a_shared_name_is_not_saved(where) -> None:
     target.draw([node, (0, 3)])
     fig.copy()
     fig.add_node(3, 3, label="s", content="OWN")
+    assert fig == fig
     for save in (fig.copy, fig.to_dict, fig.generate_tikz):
         with pytest.raises(ValueError, match="refers to 's'"):
             save()
