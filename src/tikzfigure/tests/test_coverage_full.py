@@ -421,7 +421,7 @@ def test_figure_generate_tikz_features_and_ordering():
     assert "\\begin{axis}" in tikz
     assert "\\pgfmathsetmacro{\\var}{2}" in tikz
     assert "\\colorlet{mycolor}{red!50}" in tikz
-    assert "\\pgfsetlayers{0,1,2}" in tikz
+    assert "\\pgfsetlayers{background grid,0,1,2}" in tikz
     assert "\\begin{figure}" in tikz
     assert "\\label{fig:1}" in tikz
 

@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.coordinate import Coordinate
@@ -7,6 +8,7 @@ from tikzfigure.core.path import TikzPath
 from tikzfigure.core.placement import Place, set_place
 
 if TYPE_CHECKING:
+    from tikzfigure.core.axis import Axis2D
     from tikzfigure.core.figure import TikzFigure
 
 
@@ -75,6 +77,7 @@ class Tikzlayer:
         use_layers: bool = True,
         verbose: bool = False,
         output_unit: str | None = None,
+        axes: "Sequence[Axis2D]" = (),
     ) -> str:
         """Generate the TikZ code for this layer.
 
@@ -82,6 +85,8 @@ class Tikzlayer:
             use_layers: If ``True``, wrap the output in a
                 ``pgfonlayer`` environment. Defaults to ``True``.
             verbose: Unused; reserved for future debug output.
+            output_unit: Unit to convert the lengths to.
+            axes: Axes to draw on this layer, after its items.
 
         Returns:
             The complete TikZ code string for this layer, including the
@@ -93,6 +98,11 @@ class Tikzlayer:
             tikz_script += f"\\begin{{pgfonlayer}}{{{self.label}}}\n"
         for item in self.items:
             tikz_script += item.to_tikz(output_unit)
+        if use_layers and axes:
+            # an axis is a picture of its own, drawn on its main layer
+            tikz_script += "\\pgfsetlayers{main}\n"
+        for axis in axes:
+            tikz_script += axis.to_tikz(output_unit)
         if use_layers:
             tikz_script += f"\\end{{pgfonlayer}}{{{self.label}}}\n"
         return tikz_script

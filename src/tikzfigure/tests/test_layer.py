@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 
 import pytest
 
@@ -268,7 +269,7 @@ if __name__ == "__main__":
 def _declared_layers(fig: TikzFigure) -> list[str]:
     tikz = fig.generate_tikz()
     declared = re.findall(r"\\pgfdeclarelayer\{(.*)\}", tikz)
-    order = re.search(r"\\pgfsetlayers\{(.*)\}", tikz)
+    order = re.search(r"\\pgfsetlayers\{(.*)\}", tikz)  # the first one
     assert order is not None and order[1].split(",") == declared
     return declared
 
@@ -307,3 +308,48 @@ def test_order_after_saving_as_json():
         fig.add_node(0, 0, content="A", layer=label)
     restored = TikzFigure.from_dict(json.loads(json.dumps(fig.to_dict())))
     assert _declared_layers(restored) == ["2", "10"]
+
+
+@pytest.mark.parametrize("label", ["back", "main", 1])
+def test_axis_on_a_layer_with_other_items(label):
+    fig = TikzFigure()
+    fig.add_node(0, 0, content="A")
+    fig.add_node(0, 0, content="B", layer=label)
+    fig.axis2d(layer=label).add_plot([0, 1], [0, 1])
+    tikz = fig.generate_tikz()
+    assert tikz.count(r"\begin{axis}") == 1
+    inside = tikz.split(rf"\begin{{pgfonlayer}}{{{label}}}")[1]
+    assert r"\begin{axis}" in inside.split(r"\end{pgfonlayer}")[0]
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
+@pytest.mark.parametrize("layers", [[0], [0, 1], [-3, "back"], ["main", "above"]])
+def test_grid_is_below_the_layers(layers, tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    fig = TikzFigure(grid=True)
+    for i, label in enumerate(layers):
+        fig.add_node(3 * i, 0, layer=label, fill="red", minimum_size="2cm")
+    fig.compile_pdf(tmp_path / "a.pdf")
+    with pymupdf.open(tmp_path / "a.pdf") as pdf:
+        drawings = pdf[0].get_drawings()
+    filled = [i for i, drawing in enumerate(drawings) if drawing["fill"]]
+    lines = [i for i, drawing in enumerate(drawings) if not drawing["fill"]]
+    assert len(filled) == len(layers)
+    assert lines and max(lines) < min(filled)
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
+@pytest.mark.parametrize("layer", [0, 1, 5, "back"])
+def test_axis_is_drawn_with_several_layers(layer, tmp_path):
+    pymupdf = pytest.importorskip("pymupdf")
+    fig = TikzFigure()
+    fig.add_node(1, 1, content="below", layer=0)
+    fig.axis2d(layer=layer, xlabel="time").add_plot([0, 1], [0, 1])
+    fig.axis2d(layer=layer, xlabel="again").add_plot([0, 1], [0, 1])
+    fig.add_node(2, 2, content="above", layer=1)
+    fig.compile_pdf(tmp_path / "a.pdf")
+    with pymupdf.open(tmp_path / "a.pdf") as pdf:
+        words = pdf[0].get_text().split()
+    assert [words.count(w) for w in ("below", "time", "again", "above")] == [1] * 4
