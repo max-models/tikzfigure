@@ -66,7 +66,7 @@ def object_repr(obj: Any) -> str:
             continue
         # an argument can be stored with the options that are passed on
         value = getattr(obj, f"_{name}", options.pop(name, _MISSING))
-        if value is _MISSING:
+        if value is _MISSING and not callable(getattr(type(obj), name, None)):
             value = getattr(obj, name, _MISSING)
         if value is not _MISSING and not _is_default(value, parameter.default):
             values[name] = value

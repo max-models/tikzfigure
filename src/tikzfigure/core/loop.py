@@ -8,6 +8,7 @@ from tikzfigure.core.figure_paths import FigurePathMixin
 from tikzfigure.core.node import Node
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
+from tikzfigure.core.placement import ItemContainer
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
@@ -36,7 +37,7 @@ class LoopVariable(Expr):
         return getattr(self._loop, name)
 
 
-class Loop(FigurePathMixin, TikzObject):
+class Loop(ItemContainer, FigurePathMixin, TikzObject):
     """A TikZ ``\\foreach`` loop that repeats items over a sequence of values.
 
     Loops can be nested and may contain nodes, paths, and other loops.
@@ -67,10 +68,10 @@ class Loop(FigurePathMixin, TikzObject):
                     "When passing an existing Node to add_node(), do not also provide node-construction arguments."
                 )
             node = args[0]
-            self._items.append(node)
+            self._append(node)
             return node
         node = Node(*args, **kwargs)
-        self._items.append(node)
+        self._append(node)
         return node
 
     node = add_node
@@ -96,7 +97,7 @@ class Loop(FigurePathMixin, TikzObject):
             layer=self._container_layer(),
             comment=comment,
         )
-        self._items.append(coord)
+        self._append(coord)
         return coord
 
     coordinate = add_coordinate
@@ -124,14 +125,14 @@ class Loop(FigurePathMixin, TikzObject):
             enter_callback=self._enter_callback,
             exit_callback=self._exit_callback,
         )
-        self._items.append(loop)
+        self._append(loop)
         return loop
 
     loop = add_loop
 
     def add_raw(self, tikz_code: str) -> RawTikz:
         raw = RawTikz(tikz_code)
-        self._items.append(raw)
+        self._append(raw)
         return raw
 
     raw = add_raw
@@ -164,7 +165,7 @@ class Loop(FigurePathMixin, TikzObject):
             layer=self.layer or 0,
             **kwargs,
         )
-        self._items.append(plot)
+        self._append(plot)
         return plot
 
     plot = add_plot
@@ -187,7 +188,7 @@ class Loop(FigurePathMixin, TikzObject):
         )
         scope._enter_callback = self._enter_callback
         scope._exit_callback = self._exit_callback
-        self._items.append(scope)
+        self._append(scope)
         return scope
 
     scope = add_scope
@@ -367,7 +368,7 @@ class Loop(FigurePathMixin, TikzObject):
             layer=resolved_layer,
             **kwargs,
         )
-        self._items.append(path)
+        self._append(path)
         if verbose:
             print(f"Added {path} to loop")
         return path
@@ -417,7 +418,8 @@ class Loop(FigurePathMixin, TikzObject):
         """
         if not isinstance(items, list | tuple):
             items = [items]
-        self._items.extend(items)
+        for item in items:
+            self._append(item)
 
     def path(
         self,
@@ -531,28 +533,26 @@ class Loop(FigurePathMixin, TikzObject):
             item_type = item_data.get("type")
             if item_type == "Node":
                 node = Node.from_dict(item_data)
-                loop._items.append(node)
+                loop._append(node)
                 if node.label is not None:
                     local_lookup[node.label] = node
             elif item_type == "Coordinate":
                 coord = Coordinate.from_dict(item_data)
-                loop._items.append(coord)
+                loop._append(coord)
                 if coord.label:
                     local_lookup[coord.label] = coord
             elif item_type == "Path":
-                loop._items.append(
-                    TikzPath.from_dict(item_data, node_lookup=local_lookup)
-                )
+                loop._append(TikzPath.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Loop":
-                loop._items.append(Loop.from_dict(item_data, node_lookup=local_lookup))
+                loop._append(Loop.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "Scope":
                 from tikzfigure.core.scope import Scope
 
-                loop._items.append(Scope.from_dict(item_data, node_lookup=local_lookup))
+                loop._append(Scope.from_dict(item_data, node_lookup=local_lookup))
             elif item_type == "TikzPlot":
-                loop._items.append(TikzPlot.from_dict(item_data))
+                loop._append(TikzPlot.from_dict(item_data))
             elif item_type == "RawTikz":
-                loop._items.append(RawTikz.from_dict(item_data))
+                loop._append(RawTikz.from_dict(item_data))
         return loop
 
     def copy(self, **overrides: Any) -> "Loop":

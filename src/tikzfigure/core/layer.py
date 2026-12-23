@@ -1,9 +1,13 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.coordinate import Coordinate
 from tikzfigure.core.node import Node
 from tikzfigure.core.object_repr import object_repr
 from tikzfigure.core.path import TikzPath
+from tikzfigure.core.placement import Place, set_place
+
+if TYPE_CHECKING:
+    from tikzfigure.core.figure import TikzFigure
 
 
 class Tikzlayer:
@@ -138,8 +142,13 @@ class LayerCollection:
         num_layers: Number of layers currently in the collection.
     """
 
-    def __init__(self) -> None:
-        """Initialize an empty LayerCollection."""
+    def __init__(self, figure: "TikzFigure | None" = None) -> None:
+        """Initialize an empty LayerCollection.
+
+        Args:
+            figure: The figure that the layers belong to.
+        """
+        self._figure = figure
         self._layers: dict[int | str, Tikzlayer] = {}
 
     def add_layer(self, layer: int | str) -> None:
@@ -176,6 +185,8 @@ class LayerCollection:
         else:
             self.add_layer(layer)
             self._layers[layer].add(item)
+        if self._figure is not None:
+            set_place(item, Place(self._figure, layer=layer))
 
         if verbose:
             print(f"Added {item} to layer {layer}, {self._layers[layer] =}")
@@ -269,3 +280,10 @@ class LayerCollection:
     def num_layers(self) -> int:
         """Number of layers currently in the collection."""
         return len(self._layers)
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        if self._figure is not None:
+            for label, layer in self._layers.items():
+                for item in layer.items:
+                    set_place(item, Place(self._figure, layer=label))
