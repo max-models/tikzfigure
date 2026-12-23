@@ -4,6 +4,11 @@ import re
 from importlib.metadata import version
 from typing import Any
 
+from tikzfigure.core.automatic_labels import (
+    marked_labels,
+    print_needed_labels,
+    unneeded_labels,
+)
 from tikzfigure.core.axis import Axis2D
 from tikzfigure.core.constants import TAB
 from tikzfigure.core.latex_packages import find_requirements
@@ -152,7 +157,7 @@ class FigureRenderMixin:
                 num_tabs += 1
         return tikz_script_new
 
-    def _render_tikz(
+    def _render_marked(
         self,
         use_layers: bool = True,
         skip_header: bool = False,
@@ -297,6 +302,17 @@ class FigureRenderMixin:
         tikz_script = tikz_script.replace(r"% {\end foreach}", "")
         return tikz_script
 
+    def _unused_labels(self) -> set[str]:
+        """The automatic labels that the TikZ code of this figure leaves out."""
+        with marked_labels():
+            code = self._render_marked()
+        return unneeded_labels(code, self.document_setup or "")
+
+    def _render_tikz(self, *args: Any, **kwargs: Any) -> str:
+        with marked_labels():
+            code = self._render_marked(*args, **kwargs)
+        return print_needed_labels(code, self.document_setup or "")
+
     def generate_tikz(
         self,
         use_layers: bool = True,
@@ -306,7 +322,8 @@ class FigureRenderMixin:
     ) -> str:
         """The TikZ code of the figure, to include in a document.
 
-        A figure with a label or a description is in a ``figure`` environment.
+        A figure with a label or a description is in a ``figure`` environment. A node
+        that the user gave no label has one here only if something refers to it.
         """
         return self._render_tikz(use_layers, skip_header, verbose, output_unit)
 

@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING, Any
 
 from tikzfigure.colors import ColorInput
+from tikzfigure.core.automatic_labels import node_name
 from tikzfigure.core.base import TikzObject
 from tikzfigure.core.coordinate import (
     Coordinate,
@@ -520,6 +521,8 @@ class Node(TikzObject):
     def to_tikz(self, output_unit: str | None = None) -> str:
         """Generate the TikZ ``\\node`` command for this node.
 
+        A figure leaves out an automatic label that nothing refers to.
+
         Returns:
             A TikZ ``\\node`` command string ending with a newline, optionally
             preceded by a comment line.
@@ -527,11 +530,12 @@ class Node(TikzObject):
         options = self.tikz_options(output_unit)
         if options:
             options = f"[{options}]"
+        name = node_name(self.label, automatic=not self._user_supplied_label)
         if self.coordinate is None:
-            node_string = f"\\node{options} ({self.label}) {{{self.content}}};\n"
+            node_string = f"\\node{options}{name} {{{self.content}}};\n"
         else:
             node_string = (
-                f"\\node{options} ({self.label}) at {self.coordinate.to_tikz(output_unit)} "
+                f"\\node{options}{name} at {self.coordinate.to_tikz(output_unit)} "
                 f"{{{self.content}}};\n"
             )
 

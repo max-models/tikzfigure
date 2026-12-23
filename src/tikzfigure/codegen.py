@@ -14,6 +14,7 @@ the original figure, so the result is verified rather than merely plausible.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -173,6 +174,10 @@ class _FigureCodegen:
         self.figure = figure
         self.name = name
         self.writer = _Writer()
+        self.unused_labels = figure._unused_labels()
+        # Whether a new automatic label cannot be one that the figure prints.
+        source = figure.generate_tikz() + (figure.document_setup or "")
+        self.free_labels = not re.search(r"node\d", source)
 
     def _call_reproduces(
         self,
@@ -260,6 +265,12 @@ class _FigureCodegen:
         construction = f"{cls.__name__}({', '.join(arguments)})"
         if in_container:
             self.writer.write(call(target, "add", construction), depth)
+        elif isinstance(item, Node) and not item.label and not self.free_labels:
+            # add() would give it an automatic label
+            layers = f"{target}.layers"
+            self.writer.write(
+                call(layers, "add_item", construction, layer=layer), depth
+            )
         else:
             self.writer.write(call(target, "add", construction, layer=layer), depth)
 
@@ -270,7 +281,10 @@ class _FigureCodegen:
         if node.coordinate is not None:
             args = [literal(value) for value in node.coordinate.coordinate]
         kwargs: dict[str, Any] = {}
-        if node.label:
+        if node.label in self.unused_labels and not node._user_supplied_label:
+            node = node.copy(label="")
+            kwargs["label"] = ""
+        elif node.label:
             # Always explicit: TikzFigure.add_node() advances its auto-label
             # counter differently depending on how a node was created.
             kwargs["label"] = node.label
@@ -285,6 +299,8 @@ class _FigureCodegen:
         ):
             self._emit_generic(node, target, layer, depth, in_container)
             return
+        if self.free_labels and kwargs.get("label") == "":
+            del kwargs["label"]
         self.writer.write(call(target, "add_node", *args, **kwargs), depth)
 
     def _emit_coordinate(

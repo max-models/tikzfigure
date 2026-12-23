@@ -295,7 +295,8 @@ class TikzFigure(
                 full position.
             z: Z-coordinate for 3-D figures. Use ``None`` when ``x`` already
                 provides the full position.
-            label: Internal TikZ name. Auto-assigned when ``None``.
+            label: Internal TikZ name. Auto-assigned when ``None``, and then in the
+                TikZ code only if something refers to it.
             content: Text or LaTeX content displayed inside the node.
             layer: Target layer index. Defaults to ``0``.
             comment: Optional comment prepended in the TikZ output.
