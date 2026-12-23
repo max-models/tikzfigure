@@ -74,7 +74,7 @@ def restore_item(item: Any, node_lookup: Mapping[str, Node | Coordinate]) -> Any
     item_type = item.get("type")
     if item_type not in _item_types():
         raise ValueError(f"Cannot restore an item of type {item_type!r}.")
-    if item_type in ("Path", "Scope", "Loop", "Spy"):
+    if item_type in ("Path", "Scope", "Loop", "Spy", "Fit"):
         return _item_types()[item_type].from_dict(item, node_lookup=node_lookup)
     return _item_types()[item_type].from_dict(item)
 

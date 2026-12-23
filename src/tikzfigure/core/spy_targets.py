@@ -20,6 +20,11 @@ _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
 Frame = tuple[str, ...]
 
 
+def opens_spy_scope(options: str) -> bool:
+    """Whether TikZ options make a scope one whose spies copy what is in it."""
+    return _SPY_OPTION.search(options) is not None
+
+
 def _inner_frame(item: Any, frame: Frame) -> Frame:
     options = item.tikz_options() if isinstance(item, Scope) else ""
     return (*frame, options) if _TRANSFORMATION.search(options) else frame
@@ -88,7 +93,9 @@ def _is_at(node: Node, target: Any) -> bool:
 
 
 def unseen_targets(
-    items: Iterable[Any], styles: Iterable[dict[str, Any]]
+    items: Iterable[Any],
+    styles: Iterable[dict[str, Any]],
+    elsewhere: Iterable[Any] = (),
 ) -> list[tuple[Spy, Node]]:
     """The spies that look at a node outside of their spy scope, with that node.
 
@@ -97,8 +104,10 @@ def unseen_targets(
     Args:
         items: What the figure draws.
         styles: Its named styles, which can make a scope a spy scope.
+        elsewhere: What is drawn in other coordinates, so only names can be compared.
     """
     items = list(items)
+    others = [node for node, _ in _nodes(elsewhere)]
     spy_styles = {
         style["name"]
         for style in styles
@@ -116,4 +125,5 @@ def unseen_targets(
                 or (node_frame == frame and _is_at(node, spy.on))
             )
         ]
+        found += [(spy, node) for node in others if _is_named(node, spy.on)]
     return found

@@ -1,7 +1,9 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from tikzfigure.core.base import TikzObject
+from tikzfigure.core.coordinate import Coordinate
+from tikzfigure.core.node import Node
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.core.tikz_library import TikzLibrary
 from tikzfigure.options import OptionInput
@@ -42,6 +44,7 @@ class Fit(TikzObject):
         comment: str | None = None,
         layer: int = 0,
         options: OptionInput | None = None,
+        node_lookup: Mapping[str, Node | Coordinate] | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialize a Fit.
@@ -55,12 +58,18 @@ class Fit(TikzObject):
             comment: Optional comment prepended in the TikZ output.
             layer: Layer index. Defaults to ``0``.
             options: Flag-style TikZ options (e.g. ``["draw", "dashed"]``).
+            node_lookup: The nodes that *targets* name, by label.
             **kwargs: Keyword-style TikZ options (e.g. ``inner_sep="5pt"``).
         """
         if not targets:
             raise ValueError("Fit requires at least one target node/coordinate.")
 
         self._targets = list(targets)
+        node_lookup = node_lookup or {}
+        self._nodes = [
+            node_lookup.get(target) or node_lookup.get(target.rpartition(".")[0])
+            for target in self._targets
+        ]
         self._content = content
         super().__init__(
             label=label,
@@ -74,6 +83,11 @@ class Fit(TikzObject):
     def targets(self) -> list[str]:
         """TikZ node/coordinate reference strings this node fits around."""
         return list(self._targets)
+
+    @property
+    def nodes(self) -> list[Node | Coordinate | None]:
+        """The node or coordinate of each target, where it is known."""
+        return list(self._nodes)
 
     @property
     def content(self) -> str:
@@ -117,11 +131,16 @@ class Fit(TikzObject):
         return serialized
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Fit":
+    def from_dict(
+        cls,
+        d: dict[str, Any],
+        node_lookup: Mapping[str, Node | Coordinate] | None = None,
+    ) -> "Fit":
         """Reconstruct a Fit from a dictionary.
 
         Args:
             d: Dictionary as produced by :meth:`to_dict`.
+            node_lookup: The nodes that the targets name, by label.
 
         Returns:
             A new :class:`Fit` instance.
@@ -139,5 +158,6 @@ class Fit(TikzObject):
             comment=restored.get("comment"),
             layer=restored.get("layer", 0),
             options=restored.get("options"),
+            node_lookup=node_lookup,
             **kwargs,
         )
