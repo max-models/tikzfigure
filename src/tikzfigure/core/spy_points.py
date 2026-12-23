@@ -1,4 +1,4 @@
-"""Fix what a spy needs where it is written.
+"""Keep what a spy needs from the place where it is written.
 
 TikZ stores the text of a ``\\spy`` and runs it at the end of the spy scope. By then
 the transformations around the spy, the coordinates of its axis and the variables of
@@ -8,7 +8,7 @@ its loop are gone. So a figure stores them with the spy.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from itertools import count
@@ -16,16 +16,22 @@ from itertools import count
 # While a figure is rendered: around the code of a spy, and in place of its number
 _SPY = "\1"
 _NUMBER = "\2"
-_TARGET = f"(spy target {_NUMBER})"
-_COPY = f"(spy copy {_NUMBER})"
 _storing: ContextVar[bool] = ContextVar("storing", default=False)
 _in_axis: ContextVar[bool] = ContextVar("in_axis", default=False)
-#: The variables of the loops around, as names of macros, and what gives their value.
-_loop_variables: ContextVar[Mapping[str, str]] = ContextVar(
-    "loop_variables", default={}
-)
+_in_loop: ContextVar[bool] = ContextVar("in_loop", default=False)
+#: The macros of the figure and of the loops around, from the outermost to the innermost.
+_variables: ContextVar[tuple[str, ...]] = ContextVar("variables", default=())
 
-_FRAME = r"\spyframe"
+# The transformation and the unit vectors: what stores them, and what sets them again.
+_VECTORS = {"x": "{1}{0}{0}", "y": "{0}{1}{0}", "z": "{0}{0}{1}"}
+_STORE_FRAME = r"\pgfgettransform{\spyframe}" + "".join(
+    rf"\pgfpointxyz{unit}\pgfgetlastxy{{\spy{name}x}}{{\spy{name}y}}"
+    for name, unit in _VECTORS.items()
+)
+_SET_FRAME = r"\noexpand\pgfsettransform{\spyframe}" + "".join(
+    rf"\noexpand\pgfset{name}vec{{\noexpand\pgfpoint{{\spy{name}x}}{{\spy{name}y}}}}"
+    for name in _VECTORS
+)
 #: The defaults of the spy scope, which TikZ applies before the options of a spy. They
 #: can have a transformation, so they come again after the stored one.
 _DEFAULTS = "tikz@lib@spy@style"
@@ -36,56 +42,47 @@ _SPY_SCOPE = re.compile(r"spy\s+(?:scope|using)")
 
 
 @contextmanager
-def stored_spies(in_axis: bool = False) -> Iterator[None]:
+def _set(variable: ContextVar, value: object) -> Iterator[None]:
+    token = variable.set(value)
+    try:
+        yield
+    finally:
+        variable.reset(token)
+
+
+@contextmanager
+def stored_spies(
+    in_axis: bool = False, variables: Iterable[str] = ()
+) -> Iterator[None]:
     """Let the spies that are rendered here store what they need.
 
     Args:
         in_axis: Whether the code is that of a 3D figure, which is an axis.
+        variables: The names of the variables of the figure.
     """
-    storing = _storing.set(True)
-    axis = _in_axis.set(in_axis)
-    try:
+    macros = tuple(f"\\{name}" for name in variables)
+    with _set(_storing, True), _set(_in_axis, in_axis), _set(_variables, macros):
         yield
-    finally:
-        _in_axis.reset(axis)
-        _storing.reset(storing)
 
 
 @contextmanager
 def axis_body() -> Iterator[None]:
     """Let the spies that are rendered here use the coordinates of an axis."""
-    token = _in_axis.set(True)
-    try:
+    with _set(_in_axis, True):
         yield
-    finally:
-        _in_axis.reset(token)
-
-
-def _uses(code: str, macro: str) -> bool:
-    return re.search(rf"{re.escape(macro)}(?![A-Za-z])", code) is not None
 
 
 @contextmanager
-def loop_body(variable: str, values: str) -> Iterator[None]:
+def loop_body(variable: str) -> Iterator[None]:
     """Tell the spies that are rendered here the variables of the loop around them.
 
     Args:
         variable: What the loop has after its first backslash, such as ``x`` or
             ``x/\\y``.
-        values: The values of the loop, as TikZ code.
     """
-    outer = _loop_variables.get()
-    # A value can be a macro that must stay as it is, unless it is an outer variable
-    nested = any(_uses(values, name) for name in outer)
-    variables = {
-        name: name if nested else rf"\unexpanded\expandafter{{{name}}}"
-        for name in re.findall(r"\\[A-Za-z]+", f"\\{variable}")
-    }
-    token = _loop_variables.set({**outer, **variables})
-    try:
+    macros = re.findall(r"\\[A-Za-z]+", f"\\{variable}")
+    with _set(_in_loop, True), _set(_variables, (*_variables.get(), *macros)):
         yield
-    finally:
-        _loop_variables.reset(token)
 
 
 def check_spy_scope(options: str) -> None:
@@ -102,24 +99,22 @@ def _is_point(position: str) -> bool:
     return re.search(r"[,:\[\\]", position) is not None
 
 
-def _run_with_values(before: str, code: str, macros: Mapping[str, str]) -> str:
-    """Run *code* with the values that some macros have now.
+def _protect(code: str) -> str:
+    """Keep an ``\\edef`` from expanding *code*."""
+    return re.sub(r"(\\(?:[A-Za-z@]+|.))", r"\\noexpand\1", code)
 
-    It is one statement, so that the parser reads it as one.
 
-    Args:
-        before: Code to run first.
-        code: The code, of which nothing else is expanded.
-        macros: The macros, and what gives their value.
+def _stored_variables(code: str) -> str:
+    """Definitions, inside an ``\\edef``, of the variables that *code* may use.
+
+    The value of one can use another, as in a loop over ``\\small/\\x``.
     """
-
-    def protect(match: re.Match[str]) -> str:
-        return macros.get(match[0], rf"\noexpand{match[0]}")
-
-    code = re.sub(r"\\(?:[A-Za-z@]+|.)", protect, code.replace("#", "##"))
-    return (
-        f"\\pgfkeys{{/utils/exec={{\n{before}\n"
-        f"\\edef\\spyhere{{{code}}}\n\\spyhere\n}}}}\n"
+    variables = dict.fromkeys(_variables.get())
+    if not set(re.findall(r"\\[A-Za-z]+", code)) & set(variables):
+        return ""
+    return "".join(
+        rf"\noexpand\def\noexpand{name}{{\unexpanded\expandafter{{{name}}}}}"
+        for name in variables
     )
 
 
@@ -138,46 +133,49 @@ def spy_code(options: str, on: str, node: str, at: str | None) -> str:
         node: The name and the options of the node with the copy, with a space before.
         at: The position of that node, if it has one.
     """
-    code = _command(options, on, node, at)
+    plain = _command(options, on, node, at) + "\n"
     if not _storing.get():
-        return f"{code}\n"
+        return plain
 
-    variables = {k: v for k, v in _loop_variables.get().items() if _uses(code, k)}
+    in_axis, in_loop = _in_axis.get(), _in_loop.get()
+    late = _stored_variables(options + node)
     points = _is_point(on), at is not None and _is_point(at)
-    if not any(points) and not variables:
-        return f"{code}\n"
+    if not any(points) and not late:
+        return plain
 
-    if _in_axis.get():
-        number = f" {_PASS}" if _loop_variables.get() else ""
-        coordinates = []
+    # Positions are expanded where they are written, the rest is run later as it is
+    before, coordinates = "", ""
+    number = f"{_NUMBER} {_PASS}" if in_axis and in_loop else _NUMBER
+    target, copy = f"(spy target {number})", f"(spy copy {number})"
+    if in_axis:  # only the axis can read its coordinates
+        before = _NEXT_PASS if in_loop else ""
         if points[0]:
-            target = _TARGET.replace(")", f"{number})")
-            coordinates.append(f"\\coordinate {target} at {on};\n")
+            coordinates += f"\\coordinate {target} at {on};\n"
             on = target
         if points[1]:
-            copy = _COPY.replace(")", f"{number})")
-            coordinates.append(f"\\coordinate {copy} at {at};\n")
+            coordinates += f"\\coordinate {copy} at {at};\n"
             at = copy
-        code = "".join(coordinates) + _command(options, on, node, at)
-        if _loop_variables.get():
-            code = _run_with_values(_NEXT_PASS, code, {**variables, _PASS: _PASS})
-        else:
-            code += "\n"
+        if not in_loop and not late:
+            code = coordinates + _command(options, on, node, at) + "\n"
+            return f"{_SPY}{code}{_SPY}"
+        coordinates = coordinates.replace("\\coordinate", "\\noexpand\\coordinate")
     else:
         # The copy needs a name for what it shows: a point is read without any
         # transformation there. The spy gives it, when all nodes are known.
-        first = rf"\pgfsettransform{{{_FRAME}}}"
+        before = _STORE_FRAME
+        late = _SET_FRAME + late
         if points[0]:
-            first += f"\\coordinate {_TARGET} at {on};"
-            on = _TARGET
-        options = ", ".join(
-            filter(None, [f"/utils/exec={{{first}}}", _DEFAULTS, options])
-        )
-        code = _run_with_values(
-            rf"\pgfgettransform{{{_FRAME}}}",
-            _command(options, on, node, at),
-            {**variables, _FRAME: _FRAME},
-        )
+            late += f"\\noexpand\\coordinate {target} at {on};"
+            on = target
+
+    stored = [f"/utils/exec={{{late}}}", "" if in_axis else _DEFAULTS]
+    all_options = ", ".join(filter(None, [*stored, _protect(options)]))
+    command = _command(all_options, on, _protect(node), at)
+    # One statement, so that the parser reads it as one
+    code = (
+        f"\\pgfkeys{{/utils/exec={{\n{before}\n"
+        f"\\edef\\spyhere{{{coordinates}\\noexpand{command}}}\n\\spyhere\n}}}}\n"
+    )
     return f"{_SPY}{code}{_SPY}"
 
 

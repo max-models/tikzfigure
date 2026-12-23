@@ -475,7 +475,7 @@ class Loop(ItemContainer, FigurePathMixin, TikzObject):
             all nested items.
         """
         values_str = self._render_values()
-        with loop_body(self.variable, values_str):
+        with loop_body(self.variable):
             tikz_body = "".join([item.to_tikz(output_unit) for item in self.items])
         loop_str = f"\\foreach \\{self.variable} in {{{values_str}}}{{\n{tikz_body}}}% {{\\end foreach}}\n"
 

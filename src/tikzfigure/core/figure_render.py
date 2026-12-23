@@ -366,7 +366,8 @@ class FigureRenderMixin:
         return unneeded_labels(code, self._document())
 
     def _render_tikz(self, *args: Any, **kwargs: Any) -> str:
-        with marked_labels(), stored_spies(in_axis=self.ndim == 3):
+        variables = [str(v.label) for fig in self._figures() for v in fig.variables]
+        with marked_labels(), stored_spies(self.ndim == 3, variables):
             code = self._render_marked(*args, **kwargs)
         document = self._document()
         return number_spies(print_needed_labels(code, document), document.setup)
