@@ -187,6 +187,9 @@ class Scope(ItemContainer, FigurePathMixin, TikzObject):
         The returned scope can be used as a context manager. Its local options
         are translated to TikZ ``spy scope``, ``spy using outlines``, or
         ``spy using overlays`` settings depending on ``mode``.
+
+        Its spies copy only what is in this scope. Use ``figure.spy(...)`` to copy
+        anything in the figure.
         """
         if self._library_loader is not None:
             self._library_loader("spy")

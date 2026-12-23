@@ -268,6 +268,10 @@ def _rendered_statement(item: Any) -> Statement:
     return statements[0]
 
 
+#: What a figure with layers and spies writes by itself wherever it needs it.
+_LAYER_PLUMBING = re.compile(
+    r"^[ \t]*\\csname pgf@(?:save|insert|restore)layers\\endcsname[ \t]*$", re.MULTILINE
+)
 _NODE_RESERVED = frozenset(
     {"x", "y", "z", "label", "content", "comment", "layer", "options", "kwargs", "self"}
 )
@@ -503,6 +507,9 @@ class TikzBuilder:
 
         self._reserve_auto_labels(body)
         line_offset = source.count("\n", 0, body_start)
+        body, plumbing = _LAYER_PLUMBING.subn("", body)
+        if plumbing:
+            body = body.replace(r"\pgfsetlayers{main,", r"\pgfsetlayers{")
         self._build(split_statements(body, line_offset=line_offset), _Sink(self.figure))
         for declared in self._declared_layers:
             # Declared but never used: keep the layer so it is declared again.

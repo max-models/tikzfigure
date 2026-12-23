@@ -187,9 +187,7 @@ class FigureLayoutMixin:
         options = ",\n".join([shift, *figure._figure_options(output_unit)])
         declared = [function.name for function in self.declared_functions]
         content = figure._render_definitions(output_unit, declared)
-        content += figure._render_content(
-            use_layers and bool(figure._layer_names()), verbose, output_unit
-        )
+        content += figure._render_layers(use_layers, verbose, output_unit, around=self)
         if figure._subfigure_axes:
             content += figure._render_subfigure_axes(output_unit)
         return f"\\begin{{scope}}[{options}]\n{indent(content, TAB)}\\end{{scope}}\n"

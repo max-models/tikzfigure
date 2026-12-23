@@ -945,6 +945,9 @@ class TikzFigure(
         Use this when spy behavior should apply only to a region of the figure,
         or when you want nested spy configurations such as an outer
         ``outlines`` scope with an inner ``overlays`` scope.
+
+        Its spies copy only what is in this scope. Use ``figure.spy(...)`` to copy
+        anything in the figure.
         """
         SpyLibrary.ensure(self)
         scope_options, scope_kwargs = SpyLibrary.build_scope_parts(
