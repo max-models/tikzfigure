@@ -32,6 +32,7 @@ from tikzfigure.core.plot import Plot3D, TikzPlot
 from tikzfigure.core.polygon import Polygon, Square, Triangle
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.rectangle import Rectangle
+from tikzfigure.core.restore import nodes_by_label, restore_nodes
 from tikzfigure.core.scope import Scope
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
 from tikzfigure.core.spy import (
@@ -1478,29 +1479,23 @@ class TikzFigure(
                 for style_def in restored["named_styles"]
             ]
 
-        # Build node/coordinate lookup across all layers for path deserialization
-        layers_data: dict[Any, list[dict[str, Any]]] = restored.get("layers", {})
-        node_lookup: dict[str, Node | Coordinate] = {}
-        for items_data in layers_data.values():
-            for item_data in items_data:
-                if item_data.get("type") == "Node":
-                    node = Node.from_dict(item_data)
-                    if node.label is not None:
-                        node_lookup[node.label] = node
-                elif item_data.get("type") == "Coordinate":
-                    coord = Coordinate.from_dict(item_data)
-                    if coord.label:
-                        node_lookup[coord.label] = coord
+        # A path can be on a layer, or in a scope, before the one with its nodes
+        layers_data: dict[Any, list[Any]] = {
+            label: restore_nodes(items)
+            for label, items in restored.get("layers", {}).items()
+        }
+        node_lookup = nodes_by_label(
+            [item for items in layers_data.values() for item in items]
+        )
 
         # Reconstruct layers in order
         for layer_label, items_data in layers_data.items():
             for item_data in items_data:
+                if isinstance(item_data, (Node, Coordinate)):
+                    fig.layers.add_item(item_data, layer=layer_label)
+                    continue
                 item_type = item_data.get("type")
-                if item_type == "Node" or item_type == "Coordinate":
-                    fig.layers.add_item(
-                        node_lookup[item_data["label"]], layer=layer_label
-                    )
-                elif item_type == "Path":
+                if item_type == "Path":
                     fig.layers.add_item(
                         TikzPath.from_dict(item_data, node_lookup=node_lookup),
                         layer=layer_label,
