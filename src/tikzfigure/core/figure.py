@@ -1168,12 +1168,6 @@ class TikzFigure(
         if self._tikz_code:
             self._load_tikz_code(self._tikz_code)
 
-    def _learn_labels(self, items: list[Any]) -> None:
-        """Advance the auto-label counter past the labels of *items*, nested too."""
-        for item in items:
-            self._sync_node_counter_from_label(getattr(item, "label", None))
-            self._learn_labels(getattr(item, "items", None) or [])
-
     # ------------------------------------------------------------- #
     # Public methods
 
@@ -1185,6 +1179,12 @@ class TikzFigure(
             self._node_counter = max(self._node_counter, int(label[4:]) + 1)
         except ValueError:
             return
+
+    def _learn_labels(self, items: list[Any]) -> None:
+        """Advance the auto-label counter past the labels of *items*, nested too."""
+        for item in items:
+            self._sync_node_counter_from_label(getattr(item, "label", None))
+            self._learn_labels(getattr(item, "items", None) or [])
 
     # ------------------------------------------------------------- #
     # Private methods
@@ -1562,8 +1562,6 @@ class TikzFigure(
                     fig.layers.add_item(
                         GanttChart.from_dict(item_data), layer=layer_label
                     )
-
-        fig._learn_labels([i for lyr in fig.layers.layers.values() for i in lyr.items])
 
         # Reconstruct axes
         for axis_data in restored.get("axes", []):

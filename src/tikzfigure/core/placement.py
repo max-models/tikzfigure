@@ -41,14 +41,9 @@ class Place(NamedTuple):
 
 
 def set_place(item: Any, place: Place) -> None:
-    """Tell *item*, and everything inside a scope or loop, that it is at *place*.
-
-    The figure also learns the labels, so that no automatic one repeats them.
-    """
+    """Tell *item*, and everything inside a scope or loop, that it is at *place*."""
     from tikzfigure.core.node import Node
 
-    if place.figure is not None:
-        place.figure._sync_node_counter_from_label(getattr(item, "label", None))
     if isinstance(item, Node):
         item._place = place
     elif isinstance(item, ItemContainer):
@@ -66,6 +61,8 @@ class ItemContainer:
         assert isinstance(self._items, list)
         self._items.append(item)
         set_place(item, Place(self._figure, self))  # type: ignore[arg-type]
+        if self._figure is not None:
+            self._figure._learn_labels([item])
 
     def _set_places(self) -> None:
         for item in self._items:

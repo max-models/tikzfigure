@@ -197,6 +197,7 @@ class LayerCollection:
             self._layers[layer].add(item)
         if self._figure is not None:
             set_place(item, Place(self._figure, layer=layer))
+            self._figure._learn_labels([item])
 
         if verbose:
             print(f"Added {item} to layer {layer}, {self._layers[layer] =}")
