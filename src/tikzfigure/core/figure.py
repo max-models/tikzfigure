@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from collections import Counter
 from typing import Any, overload
 
@@ -90,6 +91,12 @@ def _normalize_tikz_libraries(
                 normalized.append(name)
 
     return normalized
+
+
+def _layer_label(key: int | str) -> int | str:
+    """The label of a saved layer. JSON turns numbers that are keys into text."""
+    is_number = isinstance(key, str) and re.fullmatch(r"-?\d+", key)
+    return int(key) if is_number else key
 
 
 class TikzFigure(
@@ -1428,6 +1435,14 @@ class TikzFigure(
                     {"name": name, **color.to_dict()} for name, color in self._colors
                 ],
                 "axes": [axis.to_dict() for axis in self._axes],
+                "subfigure_axes": [
+                    {"axis": axis.to_dict(), "width": width}
+                    for axis, width in self._subfigure_axes
+                ],
+                "subfigure_grid": [
+                    {"cell": list(cell), "item": item.to_dict(), "size": list(size)}
+                    for cell, (item, *size) in self._subfigure_grid.items()
+                ],
             }
         )
         if not isinstance(serialized, dict):
@@ -1485,7 +1500,7 @@ class TikzFigure(
 
         # A path can be on a layer, or in a scope, before the one with its nodes
         layers_data: dict[Any, list[Any]] = {
-            label: restore_nodes(items)
+            _layer_label(label): restore_nodes(items)
             for label, items in restored.get("layers", {}).items()
         }
         node_lookup = nodes_by_label(
@@ -1502,7 +1517,20 @@ class TikzFigure(
         # Reconstruct axes
         for axis_data in restored.get("axes", []):
             axis = Axis2D.from_dict(axis_data)
+            axis._library_loader = fig.usetikzlibrary
+            axis._spy_scope_enabler = fig._ensure_figure_spy_scope
             fig.axes.append(axis)
+
+        for entry in restored.get("subfigure_axes", []):
+            fig._subfigure_axes.append(
+                (Axis2D.from_dict(entry["axis"]), entry["width"])
+            )
+        for entry in restored.get("subfigure_grid", []):
+            row, column = entry["cell"]
+            item_type = Axis2D if entry["item"]["type"] == "Axis2D" else cls
+            item = item_type.from_dict(entry["item"])
+            fig._subfigure_grid[(row, column)] = (item, *entry["size"])
+        fig._subfigure_position = len(fig._subfigure_grid)
 
         return fig
 
@@ -1562,6 +1590,8 @@ class TikzFigure(
             clone._subfigure_rows = remaining.pop("rows")
         if "cols" in remaining:
             clone._subfigure_cols = remaining.pop("cols")
+        if {"rows", "cols"} & overrides.keys():
+            clone._arrange_subfigures()
 
         if remaining:
             invalid = ", ".join(sorted(remaining))

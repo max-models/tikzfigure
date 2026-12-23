@@ -714,6 +714,9 @@ class Axis2D(TikzObject):
         serialized = serialize_tikz_value(
             {
                 "type": "Axis2D",
+                "label": self.label,
+                "comment": self.comment,
+                "layer": self.layer,
                 "xlabel": self._xlabel,
                 "ylabel": self._ylabel,
                 "title": self._title,
@@ -770,6 +773,9 @@ class Axis2D(TikzObject):
             grid=restored.get("grid", True),
             width=restored.get("width"),
             height=restored.get("height"),
+            label=restored.get("label", ""),
+            comment=restored.get("comment"),
+            layer=restored.get("layer", 0),
             options=restored.get("options"),
             **kwargs,
         )
