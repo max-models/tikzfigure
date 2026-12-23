@@ -218,29 +218,7 @@ class FigureRenderMixin:
                     f"{grid}\\end{{pgfonlayer}}{{{_GRID_LAYER}}}\n"
                 )
             tikz_script += grid
-        ordered_layers: list[Any] = []
-        buffered_layers = set()
-
-        for key, layer in self.layers.layers.items():
-            reqs = layer.get_reqs()
-            if all([r == layer.label for r in reqs]) or all(
-                [r in [layer.label for layer in ordered_layers] for r in reqs]
-            ):
-                ordered_layers.append(layer)
-            else:
-                buffered_layers.add(layer)
-
-            for buffered_layer in list(buffered_layers):
-                buff_reqs = buffered_layer.get_reqs()
-                if all(
-                    [r in [layer.label for layer in ordered_layers] for r in buff_reqs],
-                ):
-                    ordered_layers.append(buffered_layer)
-                    buffered_layers.remove(buffered_layer)
-        assert len(buffered_layers) == 0, (
-            "Layer order is impossible for layer"
-            + f"{[layer.label for layer in buffered_layers]}"
-        )
+        ordered_layers = self.layers.draw_order()
         axes_by_layer: dict[int | str, list[Axis2D]] = {}
         for axis in self.axes:
             layer_key = axis.layer if axis.layer is not None else 0

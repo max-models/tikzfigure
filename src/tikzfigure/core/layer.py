@@ -44,12 +44,14 @@ class Tikzlayer:
         """
         self.items.append(item)
 
-    def get_reqs(self) -> set[int | str]:
+    def get_reqs(self, node_layers: "NodeLayers") -> set[int | str]:
         """Return the set of layer labels this layer depends on.
 
-        Inspects every :class:`TikzPath` in this layer and collects the
-        layer labels of any nodes that live on a *different* layer. This
-        information is used to determine a valid rendering order.
+        Inspects every :class:`TikzPath` in this layer, also in its scopes and
+        loops, and collects the layers that draw the nodes of the path.
+
+        Args:
+            node_layers: The layers that draw each node of the figure.
 
         Returns:
             A set of layer labels that must be rendered before this layer.
@@ -65,11 +67,13 @@ class Tikzlayer:
                     paths.extend(_iter_paths(nested_items))
             return paths
 
-        reqs = set()
-        for item in _iter_paths(self.items):
-            for node in item._nodes:
-                if not node.layer == self.label:
-                    reqs.add(node.layer)
+        reqs: set[int | str] = set()
+        for path in _iter_paths(self.items):
+            for node in path._nodes:
+                if isinstance(node, (Node, Coordinate)):
+                    drawn_on = node_layers.find(node)
+                    if drawn_on and self.label not in drawn_on:
+                        reqs.add(drawn_on[0])
         return reqs
 
     def generate_tikz(
@@ -139,6 +143,34 @@ class Tikzlayer:
         return object_repr(self)
 
 
+class NodeLayers:
+    """The layers that draw the nodes and coordinates of a figure.
+
+    A node in a scope or loop is drawn on the layer of the outermost one, whatever
+    its own ``layer`` says.
+    """
+
+    def _add(self, items: list[Any], layer: int | str) -> None:
+        for item in items:
+            if isinstance(item, (Node, Coordinate)):
+                self._by_object.setdefault(id(item), []).append(layer)
+                if item.label:
+                    self._by_label.setdefault(item.label, []).append(layer)
+            self._add(getattr(item, "items", None) or [], layer)
+
+    def __init__(self, layers: "Sequence[Tikzlayer]") -> None:
+        """Find the nodes on *layers*, also in their scopes and loops."""
+        self._by_object: dict[int, list[int | str]] = {}
+        self._by_label: dict[str, list[int | str]] = {}
+        for layer in layers:
+            self._add(layer.items, layer.label)
+
+    def find(self, node: Node | Coordinate) -> list[int | str]:
+        """Return the layers that draw *node*, or else a node with its label."""
+        found = self._by_object.get(id(node))
+        return found or self._by_label.get(node.label or "", [])
+
+
 class LayerCollection:
     """An ordered collection of :class:`Tikzlayer` objects.
 
@@ -160,6 +192,32 @@ class LayerCollection:
         """
         self._figure = figure
         self._layers: dict[int | str, Tikzlayer] = {}
+
+    def draw_order(self) -> list[Tikzlayer]:
+        """Return the layers in an order in which paths come after their nodes.
+
+        Raises:
+            AssertionError: If layers need each other.
+        """
+        node_layers = NodeLayers(list(self.layers.values()))
+        ordered: list[Tikzlayer] = []
+        done: set[int | str] = set()
+        waiting: list[tuple[Tikzlayer, set[int | str]]] = []
+        for layer in self.layers.values():
+            waiting.append((layer, layer.get_reqs(node_layers)))
+            ready = True
+            while ready:  # a layer that is done can free one that came before it
+                ready = False
+                for entry in list(waiting):
+                    if entry[1] <= done:
+                        ordered.append(entry[0])
+                        done.add(entry[0].label)
+                        waiting.remove(entry)
+                        ready = True
+        assert not waiting, (
+            f"Layer order is impossible for layer{[layer.label for layer, _ in waiting]}"
+        )
+        return ordered
 
     def add_layer(self, layer: int | str) -> None:
         """Add a new layer to the collection.
