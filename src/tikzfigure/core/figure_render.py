@@ -16,6 +16,7 @@ from tikzfigure.core.axis import Axis2D
 from tikzfigure.core.constants import TAB
 from tikzfigure.core.latex_packages import find_requirements, loads_unknown_code
 from tikzfigure.core.layer import Tikzlayer
+from tikzfigure.core.spy_points import number_spies, stored_spies
 from tikzfigure.core.spy_targets import opens_spy_scope, unseen_targets
 
 line_length = 50
@@ -487,8 +488,9 @@ class FigureRenderMixin:
             code += self._render_objects(bool(names), verbose, output_unit)
         if not names:
             return code
-        options = [*self._figure_options(), self._document().setup]
-        if own and "spy" in " ".join([*options, code]):
+        # an axis of the grid can have a spy of the figure too
+        source = [*self._figure_options(), self._document().setup, code if own else ""]
+        if "spy" in " ".join(source):
             names, code = self._draw_layers_here(names, code)
         return self._declare_shared_layers(names) + code
 
@@ -564,9 +566,11 @@ class FigureRenderMixin:
         return unneeded_labels(code, self._document())
 
     def _render_tikz(self, *args: Any, **kwargs: Any) -> str:
-        with marked_labels():
+        variables = [str(v.label) for fig in self._figures() for v in fig.variables]
+        with marked_labels(), stored_spies(self.ndim == 3, variables):
             code = self._render_marked(*args, **kwargs)
-        return print_needed_labels(code, self._document())
+        document = self._document()
+        return number_spies(print_needed_labels(code, document), document.setup)
 
     def generate_tikz(
         self,

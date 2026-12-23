@@ -242,5 +242,5 @@ def test_the_code_of_the_layers_is_parsed_back() -> None:
     fig.spy((0, 0), **SPY)
     code = fig.generate_tikz()
     result = parse_tikz(code)
-    assert [diagnostic.statement for diagnostic in result.raw] == [r"\spy"]
+    assert [diagnostic.statement for diagnostic in result.raw] == [r"\pgfkeys"]
     assert result.figure.generate_tikz() == code

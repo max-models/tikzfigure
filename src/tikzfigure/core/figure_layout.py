@@ -57,6 +57,8 @@ class FigureLayoutMixin:
             label="",
             comment=comment,
             layer=0,
+            library_loader=self.usetikzlibrary,
+            spy_scope_enabler=self._ensure_figure_spy_scope,
             **kwargs,
         )
         if self._subfigure_rows is not None:

@@ -125,3 +125,38 @@ def test_a_local_spy_scope_in_a_subfigure_warns(own) -> None:
         fig.add_node(0, 0, content="O", layer=-1)
     with pytest.warns(UserWarning, match="outside of its spy scope"):
         fig.generate_tikz()
+
+
+@pytest.mark.latex
+@pdflatex
+@pytest.mark.parametrize("own_layer", [None, -1, 1])
+@pytest.mark.parametrize("copied", [False, True])
+def test_a_spy_in_an_axis_beside_layers(own_layer, copied, tmp_path) -> None:
+    fig = TikzFigure(rows=1, cols=2)
+    axis = fig.subfigure_axis(xlim=(0, 1), ylim=(0, 1), width=0.4, axis_width="5cm")
+    axis.add_plot([0, 1], [0, 1])
+    axis.add_raw(r"\node at (0.2,0.8) {Q};")
+    axis.spy((0.2, 0.8), at=(0.8, 0.2), size="1cm", magnification=2)
+    sub = fig.add_subfigure(width=0.4)
+    sub.add_node(0, 0, content="B", layer=1)
+    sub.add_node(1, 0, content="C", layer=0)
+    if own_layer is not None:
+        fig.add_node(-3, 0, content="O", layer=own_layer)
+    fig = fig.copy() if copied else fig
+    texts = [t for t in drawn(fig, tmp_path / "a.pdf") if t.text in "BCOQ"]
+    own = [] if own_layer is None else [("O", 10)]
+    assert sorted(texts) == sorted([("B", 10), ("C", 10), ("Q", 10), ("Q", 20), *own])
+    assert texts[-1] == ("Q", 20)  # the copy is over all layers
+
+
+@pytest.mark.latex
+@pdflatex
+def test_a_spy_on_a_point_in_the_second_cell(tmp_path) -> None:
+    fig, first, second = two_cells()
+    first.add_node(0, 0, content="B", layer=1)
+    second.add_node(0, 0, content="C", layer=1)
+    second.add_node(1, 0, content="D", layer=-1)
+    second.spy((1, 0), **SPY)
+    fig.add_node(-3, 0, content="O", layer=2)
+    texts = drawn(fig, tmp_path / "a.pdf")
+    assert sorted(texts) == [("B", 10), ("C", 10), ("D", 10), ("D", 20), ("O", 10)]
