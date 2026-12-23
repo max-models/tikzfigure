@@ -174,10 +174,15 @@ class FigureRenderMixin:
         for variable in self.variables:
             code += f"\\pgfmathsetmacro{{\\{variable.label}}}{{{variable.value}}}\n"
         for function in self.declared_functions:
+            declaration = function.to_tikz(output_unit)
             if function.name in declared:  # PGF refuses to declare a name twice
-                name = f"pgfmath@function@{function.name}"
-                code += f"\\expandafter\\let\\csname {name}\\endcsname\\relax\n"
-            code += function.to_tikz(output_unit)
+                declaration = (
+                    "\\let\\declareonce\\pgfmathdeclarefunction\n"
+                    "\\def\\pgfmathdeclarefunction{\\declareonce*}\n"
+                    f"{declaration}"
+                    "\\let\\pgfmathdeclarefunction\\declareonce\n"
+                )
+            code += declaration
         for name, color in self.colors:
             code += f"\\colorlet{{{name}}}{{{color.color_spec}}}\n"
         return code

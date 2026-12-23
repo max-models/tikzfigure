@@ -1,6 +1,17 @@
+import shutil
+from pathlib import Path
+
+import pytest
+
 from tikzfigure import TikzFigure, colors
+from tikzfigure.core.declared_function import DeclaredFunction
 from tikzfigure.core.plot import TikzPlot
 from tikzfigure.math import Var, cos, exp, func, ln, sin
+from tikzfigure.parser import parse_tikz
+
+pdflatex = pytest.mark.skipif(
+    shutil.which("pdflatex") is None, reason="pdflatex not installed"
+)
 
 
 def test_tikz_plot_renders_regular_function():
@@ -90,3 +101,46 @@ def test_declared_function_validates_argument_count():
         raise AssertionError(
             "DeclaredFunction should reject the wrong number of arguments."
         )
+
+
+def declared(names: list[str], body: str) -> tuple[TikzFigure, DeclaredFunction]:
+    fig = TikzFigure()
+    fig.add_node(0, 0, content="O")
+    return fig, fig.declare_function("k", names, body)
+
+
+def position(fig: TikzFigure, word: str, path: Path) -> float:
+    """How far right of ``O`` a text is drawn, in cm."""
+    pymupdf = pytest.importorskip("pymupdf")
+    fig.compile_pdf(path)
+    with pymupdf.open(path) as pdf:
+        words = {item[4]: (item[0] + item[2]) / 2 for item in pdf[0].get_text("words")}
+    return (words[word] - words["O"]) * 2.54 / 72
+
+
+@pytest.mark.latex
+@pdflatex
+@pytest.mark.parametrize(
+    ("names", "body", "values", "expected"),
+    [
+        ([], "3", [], 3),
+        (["x", "y"], r"\x+2*\y", [1, 2], 5),
+        (["x", "y", "z"], r"\x+2*\y+4*\z", [1, 2, 0.5], 7),
+    ],
+)
+def test_functions_take_any_number_of_arguments(
+    names, body, values, expected, tmp_path
+) -> None:
+    fig, k = declared(names, body)
+    texts = [f"k({sep.join(map(str, values))})" for sep in (",", ", ")]
+    for call in [k(*values), func("k", *values), *(texts if values else ["k"])]:
+        copy = fig.copy()
+        copy.add_node(call, 0, content="K")
+        found = position(copy, "K", tmp_path / "a.pdf")
+        assert found == pytest.approx(expected, abs=0.05), call
+
+
+def test_functions_of_two_arguments_are_parsed_back() -> None:
+    fig, _ = declared(["x", "y"], r"\x+\y")
+    (function,) = parse_tikz(fig.generate_tikz()).figure.declared_functions
+    assert (function.args, function.body) == (["x", "y"], r"\x+\y")

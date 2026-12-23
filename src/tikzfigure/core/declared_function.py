@@ -36,8 +36,8 @@ class DeclaredFunction(TikzObject):
 
         Args:
             name: Function name as used in PGF expressions.
-            args: One argument name or a sequence of argument names. Leading
-                backslashes are optional.
+            args: One argument name or a sequence of argument names, which is empty
+                for a constant. Leading backslashes are optional.
             body: PGF expression used as the function body.
             comment: Optional comment prepended in the TikZ output.
         """
@@ -63,7 +63,8 @@ class DeclaredFunction(TikzObject):
 
     def render_declaration(self) -> str:
         """Render the inner declaration used by PGF's ``declare function`` key."""
-        args = ", ".join(f"\\{arg}" for arg in self._args)
+        # PGF takes a space after the comma for a part of the next argument
+        args = ",".join(f"\\{arg}" for arg in self._args)
         return f"{self._name}({args}) = {self._body};"
 
     def to_tikz(self, output_unit: str | None = None) -> str:
@@ -113,15 +114,16 @@ class DeclaredFunction(TikzObject):
     def __call__(self, *args: Any) -> Expr:
         """Build an expression calling this declared function.
 
+        Without arguments it is the name alone, since PGF misreads ``f()``.
+
         Raises:
             ValueError: If the number of supplied arguments does not match the
                 declared function signature.
         """
-        from tikzfigure.math import Expr
+        from tikzfigure.math import func
 
         if len(args) != len(self._args):
             raise ValueError(
                 f"{self._name} expects {len(self._args)} argument(s), got {len(args)}."
             )
-        rendered_args = [arg.pgf if isinstance(arg, Expr) else str(arg) for arg in args]
-        return Expr(f"{self._name}({', '.join(rendered_args)})")
+        return func(self._name, *args)

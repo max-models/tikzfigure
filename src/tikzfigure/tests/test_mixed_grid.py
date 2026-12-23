@@ -113,6 +113,44 @@ def test_a_subfigure_can_redefine_a_name_of_the_figure(tmp_path) -> None:
 
 @pytest.mark.latex
 @pdflatex
+def test_a_redeclared_function_can_have_other_arguments(tmp_path) -> None:
+    fig, own, other = two_subfigures()
+    fig.declare_function("f", "x", r"3*\x")
+    own.declare_function("f", ["x", "y"], r"\x+2*\y")
+    for name, sub, call in [("own", own, "f(1,2)"), ("other", other, "f(1)")]:
+        sub.add_node(0, 0, content=f"O{name}")
+        sub.add_node(call, 1, content=f"F{name}")
+    words = drawn(fig, tmp_path / "a.pdf")
+    for name, number in [("own", 5), ("other", 3)]:
+        shift = words[f"F{name}"].x - words[f"O{name}"].x
+        assert shift == pytest.approx(number, abs=0.05)
+
+
+def test_a_redeclared_function_counts_as_known_code() -> None:
+    fig, own, _ = two_subfigures()
+    for figure in (fig, own):
+        figure.declare_function("f", "x", r"2*\x")
+    own.add_node("f(1)", 0, content="A")
+    code = fig.generate_standalone()
+    assert "pgfplots" not in code
+    assert "(node" not in code
+    indents = {
+        command: [
+            len(line) - len(line.lstrip())
+            for line in code.splitlines()
+            if line.lstrip().startswith(command)
+        ]
+        for command in (r"\begin{scope}", r"\end{scope}")
+    }
+    assert indents[r"\begin{scope}"] == indents[r"\end{scope}"] != []
+    own.add_raw(r"\csname relax\endcsname")
+    code = fig.generate_standalone()
+    assert "pgfplots" in code
+    assert "(node" in code
+
+
+@pytest.mark.latex
+@pdflatex
 @pytest.mark.parametrize("node_layer", [0, 2])
 def test_paths_go_to_the_nodes_of_their_figure(node_layer, tmp_path) -> None:
     fig, *subfigures = two_subfigures()
