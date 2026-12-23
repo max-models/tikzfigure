@@ -253,6 +253,44 @@ SHAPES = {
 }
 
 
+ARCS = {
+    "keys": {"start_angle": 0, "end_angle": 90, "x_radius": 50, "y_radius": 20},
+    "delta": {"start_angle": 0, "delta_angle": 90, "radius": 50, "y_radius": 20},
+    "options": {
+        "options": ["start angle=0", "end angle=90", "x radius=50", "y radius=20"]
+    },
+    "one text": {"options": ["start angle=0, end angle=90, radius=50, y radius=20"]},
+}
+
+
+@pytest.mark.latex
+@pdflatex
+@pytest.mark.parametrize("name", ARCS)
+@pytest.mark.parametrize("grid", [False, True])
+def test_all_forms_of_an_arc_in_a_path(name, grid, tmp_path) -> None:
+    fig = TikzFigure(ndim=3, grid=grid)
+    arc = {"connector": "arc", **ARCS[name]}
+    fig.draw([(0, 0, 0), (1, 0, 0)], segment_options=[{"connector": "to"}, arc])
+    assert limits(fig) == (pytest.approx([-49, 0, 0]), pytest.approx([1, 20, 0]))
+    assert Page(fig, tmp_path / "a.pdf").pixels.width < 5 * DPI
+
+
+def test_an_arc_that_was_read_from_code() -> None:
+    code = r"\draw (0,0,0) -- (1,0,0) arc[start angle=0, end angle=90, radius=50];"
+    fig = TikzFigure(
+        ndim=3,
+        tikz_code=f"\\begin{{tikzpicture}}\n{code}\n\\end{{tikzpicture}}",
+    )
+    assert limits(fig) == (pytest.approx([-49, 0, 0]), pytest.approx([1, 50, 0]))
+
+
+def test_a_spy_is_in_the_range() -> None:
+    fig = TikzFigure(ndim=3)
+    fig.add_node(0, 0, 0)
+    fig.spy((3, 0), at=(0, 7), size="1cm", magnification=2)
+    assert limits(fig) == ([0, 0, 0], [3, 7, 0])
+
+
 @pytest.mark.latex
 @pdflatex
 @pytest.mark.parametrize("name", SHAPES)
@@ -283,15 +321,20 @@ def test_the_extent_of_expressions(tmp_path) -> None:
 
 def test_an_arc_with_an_expression_is_in_the_range() -> None:
     fig = TikzFigure(ndim=3)
-    fig.arc((5, 0), 180, r"\a", 100)
+    fig.arc((5, 0), 210, r"\a", 100)
+    functions = {
+        "cos": lambda angle: math.cos(math.radians(angle)),
+        "sin": lambda angle: math.sin(math.radians(angle)),
+    }
     corners = [
-        [
-            eval(v, {"cos": lambda a: math.cos(math.radians(a)), "sin": math.sin})
-            for v in re.findall(r"\{(.*?)\}", point)[:1]
-        ]
+        [eval(value, functions) for value in re.findall(r"\{(.*?)\}", point)]
         for point in axis_points(fig)[0].split(") (")
     ]
-    assert corners == [[pytest.approx(5)], [pytest.approx(205)]]
+    x, y = 5 + 100 * math.cos(math.radians(30)), 50
+    assert corners == [
+        pytest.approx([x - 100, y - 100, 0]),
+        pytest.approx([x + 100, y + 100, 0]),
+    ]
 
 
 @pytest.mark.latex

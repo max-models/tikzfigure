@@ -24,6 +24,7 @@ from tikzfigure.core.polygon import Polygon
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.scope import Scope
 from tikzfigure.core.spy import Spy
+from tikzfigure.options import normalize_options
 from tikzfigure.units import _TO_PT, TikzDimension
 
 Value = float | str  # a string is an expression, for TeX to work out
@@ -61,7 +62,7 @@ def _point(position: Any, output_unit: str | None) -> Point | None:
         if text.startswith("(") and text.endswith(")"):
             text = text[1:-1]
         text = text.strip().removeprefix("axis cs:")
-        if text.startswith("$") or "cs:" in text:  # calc, other coordinate systems
+        if "cs:" in text:  # another coordinate system
             return None
         position = [unbrace_component(part) for part in split_top_level(text)]
     if isinstance(position, TikzCoordinate):
@@ -72,52 +73,65 @@ def _point(position: Any, output_unit: str | None) -> Point | None:
     return x, y, z
 
 
+def _is_length(radius: Any) -> bool:
+    return isinstance(radius, TikzDimension) or bool(_LENGTH.search(str(radius)))
+
+
 def _box(center: Point, x_radius: Any, y_radius: Any) -> list[Point]:
     """The corners around an ellipse; a radius with a unit is a length on paper."""
     x, y, z = center
-    if any(
-        isinstance(radius, TikzDimension) or _LENGTH.search(str(radius))
-        for radius in (x_radius, y_radius)
-    ):
+    if _is_length(x_radius) or _is_length(y_radius):
         return [center]
     a, b = _value(x_radius), _value(y_radius)
     return [(_sum(x, a, s), _sum(y, b, s), z) for s in (-1, 1)]
 
 
 def _arc(
-    start: Point, start_angle: Any, end_angle: Any, radius: Any
+    start: Point, start_angle: Any, end_angle: Any, x_radius: Any, y_radius: Any
 ) -> tuple[list[Point], Point]:
     """Points with the range of an arc, and its end."""
-    first, last, r = _value(start_angle), _value(end_angle), _value(radius)
-    x, y, z = start
-    if isinstance(radius, TikzDimension) or _LENGTH.search(str(radius)):
+    if _is_length(x_radius) or _is_length(y_radius):
         return [start], start
-    if not (
-        isinstance(first, float) and isinstance(last, float) and isinstance(r, float)
-    ):
-        center = (
-            _sum(x, f"({r})*cos({first})", -1),
-            _sum(y, f"({r})*sin({first})", -1),
-            z,
-        )
-        end = (
-            _sum(center[0], f"({r})*cos({last})"),
-            _sum(center[1], f"({r})*sin({last})"),
-            z,
-        )
-        return _box(center, r, r), end
+    x, y, z = start
+    first, last, a, b = map(_value, (start_angle, end_angle, x_radius, y_radius))
+    if any(isinstance(value, str) for value in (first, last, a, b)):
+        cx = _sum(x, f"({a})*cos({first})", -1)
+        cy = _sum(y, f"({b})*sin({first})", -1)
+        end = _sum(cx, f"({a})*cos({last})"), _sum(cy, f"({b})*sin({last})"), z
+        return _box((cx, cy, z), a, b), end
+
+    begin, stop, width, height = (float(value) for value in (first, last, a, b))
 
     def at(angle: float) -> Point:
         cos, sin = (
-            f(math.radians(angle)) - f(math.radians(first))
+            f(math.radians(angle)) - f(math.radians(begin))
             for f in (math.cos, math.sin)
         )
-        return _sum(x, r * cos), _sum(y, r * sin), z
+        return _sum(x, width * cos), _sum(y, height * sin), z
 
-    low, high = sorted((first, last))
+    low, high = sorted((begin, stop))
     quarters = range(math.ceil(low / 90), math.floor(high / 90) + 1)
     turns = [90.0 * quarter for quarter in quarters][:4]
-    return [at(angle) for angle in (first, *turns, last)], at(last)
+    return [at(angle) for angle in (begin, *turns, stop)], at(stop)
+
+
+def _arc_arguments(segment: Mapping[str, Any]) -> tuple[Any, Any, Any, Any] | None:
+    """The angles and radii of an arc in a path, given as keys or as options."""
+    from tikzfigure.parser.syntax import parse_options
+
+    values: dict[str, Any] = {}
+    for option in normalize_options(segment.get("options")):
+        values.update({o.key: o.value for o in parse_options(str(option)) if o.key})
+    values.update({key.replace("_", " "): value for key, value in segment.items()})
+    radius = values.get("radius")
+    x_radius, y_radius = values.get("x radius", radius), values.get("y radius", radius)
+    if x_radius is None or y_radius is None:
+        return None
+    start = values.get("start angle", 0)
+    end = values.get("end angle")
+    if end is None:
+        end = _sum(_value(start), _value(values.get("delta angle", 0)))
+    return start, end, x_radius, y_radius
 
 
 def _path_points(path: TikzPath, output_unit: str | None) -> Iterator[Point | None]:
@@ -130,13 +144,8 @@ def _path_points(path: TikzPath, output_unit: str | None) -> Iterator[Point | No
             continue
         if connector != "arc":
             here = following.pop(0) if following else None
-        elif here is not None and "radius" in segment:
-            points, here = _arc(
-                here,
-                segment.get("start_angle", 0),
-                segment.get("end_angle", 0),
-                segment["radius"],
-            )
+        elif here is not None and (arguments := _arc_arguments(segment)):
+            points, here = _arc(here, *arguments)
             yield from points
 
 
@@ -151,7 +160,8 @@ def _points(item: Any, output_unit: str | None) -> Iterator[Point | None]:
     elif isinstance(item, Arc):
         start = _point(item.start, output_unit)
         if start is not None:
-            yield from _arc(start, item.start_angle, item.end_angle, item.radius)[0]
+            radii = item.radius, item.radius
+            yield from _arc(start, item.start_angle, item.end_angle, *radii)[0]
     elif isinstance(item, Polygon):
         yield from (_point(vertex, output_unit) for vertex in item._get_vertices())
     elif isinstance(item, TikzPath):
