@@ -1,0 +1,17 @@
+name: Pre-commit autoupdate
+
+# Weekly PR that brings the hooks of .pre-commit-config.yaml up to date: see
+# shared_pre_commit_autoupdate.yml in the Python template of max-models.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  pre-commit:
+    uses: max-models/template-python/.github/workflows/shared_pre_commit_autoupdate.yml@devel

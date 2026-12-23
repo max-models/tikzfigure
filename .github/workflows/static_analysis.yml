@@ -1,43 +1,23 @@
 name: Static analysis
 
+# One job per pre-commit hook, plus the type checks and the README check: see
+# shared_static_analysis.yml in the Python template of max-models.
+
 on:
   push:
     branches:
       - main
       - devel
+  # any base: a stacked pull request targets the branch below it
   pull_request:
-    branches:
-      - main
-      - devel
 
-defaults:
-  run:
-    shell: bash
+permissions:
+  contents: read
+
+concurrency:
+  group: static-analysis-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  pre-commit:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout the code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Run pre-commit
-        uses: pre-commit/action@v3.0.1
-
-  cloc:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout the code
-        uses: actions/checkout@v4
-
-      - name: Download and run cloc
-        run: |
-          curl -s https://raw.githubusercontent.com/AlDanial/cloc/master/cloc > cloc
-          chmod +x cloc
-          ./cloc --version
-          ./cloc $(git ls-files)
+  static:
+    uses: max-models/template-python/.github/workflows/shared_static_analysis.yml@devel

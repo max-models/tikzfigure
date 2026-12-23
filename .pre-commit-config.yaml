@@ -1,4 +1,6 @@
----
+# The same hooks at the same versions in every max-models repo, for commits and for CI (one job per
+# hook). Change them in the Python template only: the weekly "Pre-commit autoupdate" copies
+# everything above the marker line to the other repos. A repo's own hooks go below the marker.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -6,22 +8,26 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: end-of-file-fixer
+        exclude: \.svg$|/static/ # generated files
       - id: trailing-whitespace
+        exclude: \.svg$|/static/ # generated files
       - id: check-added-large-files # Prevent giant files from being committed.
         args: [--maxkb=500]
-        exclude: ^(uv\.lock|docs/package-lock\.json)$ # generated lock files
+        exclude: ^(uv\.lock|docs/package-lock\.json)$|/_executed/ # lock files, frozen notebooks
       - id: check-merge-conflict # Check for files that contain merge conflict strings.
   - repo: https://github.com/kynan/nbstripout
-    rev: 0.9.1
+    rev: 0.9.2
     hooks:
       - id: nbstripout # strip jupyter notebook output
+        exclude: /_executed/ # frozen notebooks keep their outputs
   - repo: https://github.com/bwhmather/ssort
-    rev: 0.17.0
+    rev: 0.19.0
     hooks:
       - id: ssort # order statements so names are defined before they are used
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.8
     hooks:
       - id: ruff-check # lint, including import sorting (the I rules)
         args: [--fix]
       - id: ruff-format
+  # --- hooks of this repo only ---
