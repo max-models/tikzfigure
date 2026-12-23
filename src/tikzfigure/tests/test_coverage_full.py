@@ -4,6 +4,7 @@ import platform
 import runpy
 import subprocess
 import sys
+from pathlib import Path
 from types import ModuleType
 
 import pytest
@@ -531,16 +532,13 @@ def test_generate_tikz_single_layer_no_layers_block():
 def test_compile_pdf_success_and_failure(tmp_path, monkeypatch, capsys):
     fig = TikzFigure()
     output_pdf = tmp_path / "out.pdf"
-    aux_file = tmp_path / "out.aux"
-    log_file = tmp_path / "out.log"
-    aux_file.write_text("")
-    log_file.write_text("")
 
-    def fake_run(*args, **kwargs):
-        return 0
+    def fake_run(cmd, cwd, **kwargs):
+        (Path(cwd) / cmd[-1]).with_suffix(".pdf").write_bytes(b"%PDF")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
     fig.compile_pdf(filename=output_pdf, verbose=True)
+    assert output_pdf.read_bytes() == b"%PDF"
 
     def raise_run(*args, **kwargs):
         raise subprocess.CalledProcessError(1, "pdflatex", stderr=b"boom")
