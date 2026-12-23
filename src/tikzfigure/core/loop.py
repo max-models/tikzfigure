@@ -34,6 +34,8 @@ class LoopVariable(Expr):
         return self
 
     def __getattr__(self, name: str) -> Any:
+        if name == "_loop":  # not set yet while a copy or a pickle is rebuilt
+            raise AttributeError(name)
         return getattr(self._loop, name)
 
 
