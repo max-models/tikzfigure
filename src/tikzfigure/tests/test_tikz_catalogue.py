@@ -41,7 +41,7 @@ def test_catalogue_report_and_cli(capsys):
 
 
 def _render(tex: str, directory: Path, name: str) -> tuple:
-    import fitz
+    import pymupdf
 
     (directory / f"{name}.tex").write_text(tex)
     completed = subprocess.run(
@@ -51,7 +51,7 @@ def _render(tex: str, directory: Path, name: str) -> tuple:
         text=True,
     )
     assert completed.returncode == 0, completed.stdout[-2000:]
-    with fitz.open(directory / f"{name}.pdf") as doc:
+    with pymupdf.open(directory / f"{name}.pdf") as doc:
         pixmap = doc[0].get_pixmap(dpi=60)
         return pixmap.width, pixmap.height, pixmap.samples
 
@@ -60,7 +60,7 @@ def _render(tex: str, directory: Path, name: str) -> tuple:
 @pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e.name)
 def test_catalogue_entry_renders_identically(entry, tmp_path):
-    pytest.importorskip("fitz")
+    pytest.importorskip("pymupdf")
     original = _render(entry.source, tmp_path, "original")
     figure = parse_tikz(entry.source).figure
     regenerated = _render(figure.generate_standalone(), tmp_path, "regenerated")

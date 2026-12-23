@@ -593,14 +593,22 @@ def test_savefig_tikz_pdf_png_and_invalid(tmp_path, monkeypatch):
     def dummy_open(path):
         return DummyDoc()
 
-    # TODO: This test doesn't work because we are lazy-loading fitz,
-    # so the monkeypatch doesn't take effect.
-    # monkeypatch.setattr(figure_module.fitz, "open", dummy_open)
-    # fig.savefig(filename=str(png_path), verbose=True)
-    # assert png_path.exists()
+    pymupdf = pytest.importorskip("pymupdf")
+    monkeypatch.setattr(pymupdf, "open", dummy_open)
+    fig.savefig(filename=str(png_path), verbose=True)
+    assert png_path.read_bytes() == b"png"
 
     with pytest.raises(ValueError, match="Unsupported file format"):
         fig.savefig(filename=str(tmp_path / "out.txt"))
+
+
+@pytest.mark.parametrize("suffix", [".png", ".jpg", ".jpeg"])
+def test_savefig_raster_without_pymupdf(tmp_path, monkeypatch, suffix):
+    fig = TikzFigure()
+    monkeypatch.setitem(sys.modules, "pymupdf", None)  # the import fails
+
+    with pytest.raises(ImportError, match=r'uv add "tikzfigure\[vis\]"'):
+        fig.savefig(tmp_path / f"out{suffix}")
 
 
 def test_savefig_check_warning_does_not_block_save(tmp_path, monkeypatch, caplog):

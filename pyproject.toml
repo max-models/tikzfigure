@@ -37,7 +37,7 @@ optional-dependencies.dev = [
 optional-dependencies.vis = [
   "matplotlib",
   "jupyterlab",
-  "pymupdf",
+  "pymupdf>=1.24.3",
   "requests",
 ]
 

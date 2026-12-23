@@ -194,7 +194,13 @@ class FigureExportMixin:
                 f.write(self.generate_standalone(output_unit=output_unit))
             self._write_files(filename.parent)
         elif ext in [".png", ".jpg", ".jpeg"]:
-            import fitz
+            try:
+                import pymupdf
+            except ImportError as e:
+                raise ImportError(
+                    f"PyMuPDF is required to save {ext} files. "
+                    'Install it with: uv add "tikzfigure[vis]"'
+                ) from e
 
             with tempfile.TemporaryDirectory() as tempdir:
                 temp_pdf = Path(tempdir) / "temp.pdf"
@@ -214,7 +220,7 @@ class FigureExportMixin:
                 if verbose:
                     print(f"Converting {temp_pdf} → {filename}")
 
-                doc = fitz.open(temp_pdf)
+                doc = pymupdf.open(temp_pdf)
                 page = doc[0]
                 use_alpha = transparent and ext == ".png"
                 pix = page.get_pixmap(dpi=dpi, alpha=use_alpha)
