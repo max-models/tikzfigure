@@ -140,6 +140,11 @@ def _format_loop_value(value: Any) -> str:
     return f"{{{text}}}" if not text or ("," in text and not in_braces) else text
 
 
+def format_loop_values(values: Iterable[Any]) -> str:
+    """The values of a ``foreach`` of a node, as in ``{1,2,...,5}``."""
+    return ",".join(map(_format_loop_value, values))
+
+
 def _format_position(
     at: str | Iterable[Any], output_unit: str | None, in_loop: bool
 ) -> str:
@@ -170,9 +175,7 @@ def format_path_node(
         return f"node{spec}"
     code = "node"
     for variable, values in (spec.get("foreach") or {}).items():
-        code += (
-            f" foreach \\{variable} in {{{','.join(map(_format_loop_value, values))}}}"
-        )
+        code += f" foreach \\{variable} in {{{format_loop_values(values)}}}"
     if options := path_node_options(spec, output_unit):
         code += f" [{options}]" if spec.get("foreach") else f"[{options}]"
     if spec.get("at") is not None:
