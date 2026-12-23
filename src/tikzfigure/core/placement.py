@@ -23,11 +23,13 @@ class Place(NamedTuple):
 
     def add_node(self, **kwargs: Any) -> Node:
         """Add a node here, whatever ``with`` block is open."""
+        kwargs.setdefault(
+            "layer",
+            self.layer if self.container is None else self.container._container_layer(),
+        )
         if self.figure is None:
             assert self.container is not None
             return self.container.add_node(**kwargs)
-        if self.container is None:
-            kwargs.setdefault("layer", self.layer)
         open_containers = self.figure._active_container_stack
         self.figure._active_container_stack = (
             [] if self.container is None else [self.container]
@@ -46,16 +48,24 @@ def set_place(item: Any, place: Place) -> None:
         item._place = place
     elif isinstance(item, ItemContainer):
         item._figure = place.figure
-        for nested in item._items:
-            set_place(nested, Place(place.figure, item))
+        item._set_places()
 
 
 class ItemContainer:
     """What :class:`Scope` and :class:`Loop` share: items that know their place."""
 
-    _items: list[Any]
+    _items: list[Any] | tuple[()] = ()  # until a copy or pickle is rebuilt
     _figure: TikzFigure | None = None
 
     def _append(self, item: Any) -> None:
+        assert isinstance(self._items, list)
         self._items.append(item)
         set_place(item, Place(self._figure, self))  # type: ignore[arg-type]
+
+    def _set_places(self) -> None:
+        for item in self._items:
+            set_place(item, Place(self._figure, self))  # type: ignore[arg-type]
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._set_places()  # a node does not keep its place, see Node.__getstate__
