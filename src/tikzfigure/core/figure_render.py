@@ -369,9 +369,8 @@ class FigureRenderMixin:
 
         Its spies copy one box, so its layers cannot mix with those of the picture.
         """
-        styles = [around._render_named_style(style) for style in around._named_styles]
-        options = [*self._figure_options(), *styles, around._document().setup]
-        return opens_spy_scope(" ".join(options))
+        definitions = [*around._figure_options(), around._document().setup]
+        return opens_spy_scope(",".join(self._figure_options()), ",".join(definitions))
 
     def _all_layer_names(self) -> list[str]:
         """The layers of the figure and its subfigures, from the lowest to the highest.
@@ -513,6 +512,13 @@ class FigureRenderMixin:
         output_unit: str | None = None,
         figure_environment: bool = True,
     ) -> str:
+        if self._subfigure_axes or self._subfigure_grid:
+            code = self._tikzpicture_opening(output_unit)
+            code += self._render_definitions(output_unit)
+            code += self._render_subfigures(use_layers, verbose, output_unit)
+            code = self._add_tabs(code + "\\end{tikzpicture}")
+            return code.replace(r"% {\end foreach}", "")
+
         tikz_script = ""
         if not skip_header:
             tikz_script += TIKZFIGURE_HEADER
@@ -539,15 +545,7 @@ class FigureRenderMixin:
             tikz_script += "\\end{axis}\n"
         tikz_script += "\\end{tikzpicture}"
 
-        if self._subfigure_axes or self._subfigure_grid:
-            subfig_tikz = self._tikzpicture_opening(output_unit)
-
-            subfig_tikz += self._render_definitions(output_unit)
-
-            subfig_tikz += self._render_subfigures(use_layers, verbose, output_unit)
-            subfig_tikz += "\\end{tikzpicture}"
-            tikz_script = subfig_tikz
-        elif figure_environment and (self._description or self._label):
+        if figure_environment and (self._description or self._label):
             figure_env = "\\begin{figure}\n" + tikz_script + "\n"
             if self._label:
                 figure_env += f"{TAB}\\label{{{self._label}}}\n"
