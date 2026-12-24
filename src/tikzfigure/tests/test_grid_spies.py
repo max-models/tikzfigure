@@ -160,3 +160,114 @@ def test_a_spy_on_a_point_in_the_second_cell(tmp_path) -> None:
     fig.add_node(-3, 0, content="O", layer=2)
     texts = drawn(fig, tmp_path / "a.pdf")
     assert sorted(texts) == [("B", 10), ("C", 10), ("D", 10), ("D", 20), ("O", 10)]
+
+
+def test_the_copy_shows_an_axis_beside_the_objects_of_a_subfigure(tmp_path) -> None:
+    fig = TikzFigure(rows=1, cols=1)
+    sub = fig.add_subfigure()
+    sub.add_node(0, 0, content="B", layer=2)
+    axis = sub.subfigure_axis(xlim=(0, 1), ylim=(0, 1), title="T", axis_width="4cm")
+    axis.add_plot([0, 1], [0, 1])
+    sub.spy((1.2, 2.9), at=(6, 2), size="3cm", magnification=2)
+    fig.add_node(-3, 0, content="O", layer=1)
+    texts = [t for t in drawn(fig, tmp_path / "a.pdf") if t.text == "T"]
+    assert texts == [("T", 10), ("T", 20)]
+
+
+SPY_STYLE = "zoom/.style={spy using outlines={circle, size=1cm}}"
+
+
+@pytest.mark.parametrize("used", [False, True])
+@pytest.mark.parametrize(
+    "where", ["figure", "subfigure", "figure_setup", "document", "tikzstyle", "chain"]
+)
+def test_only_a_spy_style_in_use_makes_one_piece(where, used) -> None:
+    setups = {
+        "figure_setup": {"figure_setup": SPY_STYLE},
+        "document": {"document_setup": rf"\tikzset{{{SPY_STYLE}}}"},
+        "tikzstyle": {"document_setup": r"\tikzstyle{zoom}=[spy using outlines]"},
+        "chain": {
+            "document_setup": rf"\tikzset{{zoom/.style={{far}}, {SPY_STYLE.replace('zoom', 'far')}}}"
+        },
+    }
+    fig = TikzFigure(rows=1, cols=1, **setups.get(where, {}))
+    sub = fig.add_subfigure()
+    if used:
+        sub._figure_setup = "scale=1, zoom"
+    if where in ("figure", "subfigure"):
+        styled = fig if where == "figure" else sub
+        styled.add_style("zoom", "spy using outlines")
+    sub.add_node(0, 0, content="S", layer=3)
+    fig.add_node(0, 0, content="O", layer=1)
+    code = fig.generate_tikz()
+    assert ("{subfigures with spies}" in code) == used
+
+
+def test_every_scope_can_be_a_spy_scope() -> None:
+    fig = TikzFigure(
+        rows=1,
+        cols=1,
+        document_setup=r"\tikzset{every scope/.style={spy using outlines}}",
+    )
+    fig.add_subfigure().add_node(0, 0, content="S", layer=3)
+    fig.add_node(0, 0, content="O", layer=1)
+    assert "{subfigures with spies}" in fig.generate_tikz()
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("target", ["object", "x"])
+def test_a_name_in_the_scope_and_in_a_subfigure_does_not_warn(target) -> None:
+    fig = TikzFigure(rows=1, cols=1)
+    fig.add_subfigure().add_node(0, 0, content="B", label="x")
+    with fig.add_spy_scope() as local:
+        node = local.node(0, 0, content="A", label="x")
+        local.spy(node if target == "object" else target, **SPY)
+    fig.generate_tikz()
+
+
+def test_the_warning_comes_once() -> None:
+    fig = TikzFigure(rows=1, cols=1)
+    fig.add_subfigure().add_node(0, 0, content="B", label="b")
+    with fig.add_spy_scope() as local:
+        local.spy("b", **SPY)
+    with pytest.warns(UserWarning, match="outside of its spy scope") as warned:
+        fig._render_marked()
+    assert len(warned) == 1
+
+
+@pytest.mark.parametrize("setup", [None, r"\usetikzlibrary{spy}"])
+def test_a_grid_that_only_mentions_spies_is_as_before(setup) -> None:
+    fig, first, second = two_cells()
+    fig._document_setup = setup
+    fig.add_style("spyglass", "red")
+    first.add_node(0, 0, content="B", layer=1)
+    first.add_node(1, 0, content="C", layer="main")
+    second.add_node(0, 0, content="D", layer=-1)
+    code = fig.generate_tikz()
+    assert r"\pgfsetlayers{1,main}" in code
+    # a subfigure draws its layers itself, but the picture does not
+    assert code.split(r"\end{scope}")[-1].split() == [r"\end{tikzpicture}"]
+
+
+@pytest.mark.parametrize("spied", [None, "spy", "raw"])
+def test_only_an_axis_with_a_spy_copies_the_layers_of_a_grid(spied) -> None:
+    fig = TikzFigure(rows=1, cols=2, document_setup=r"\usetikzlibrary{spy}")
+    axis = fig.subfigure_axis(xlim=(0, 1), ylim=(0, 1), width=0.4)
+    axis.add_raw(r"\node at (0.2,0.8) {spy, \spyglass};")
+    if spied == "spy":
+        axis.spy((0.2, 0.8), **SPY)
+    elif spied == "raw":
+        axis.add_raw(r"\spy on (0.2,0.8) in node at (0.8,0.2);")
+    sub = fig.add_subfigure(width=0.4)
+    sub.add_node(0, 0, content="B", layer=1)
+    sub.add_node(1, 0, content="C", layer=-1)
+    code = fig.generate_tikz()
+    end = code.split(r"\end{scope}")[-1]
+    assert (r"\csname pgf@insertlayers\endcsname" in end) == bool(spied)
+
+
+def test_a_spy_in_axes_side_by_side_copies_the_layers() -> None:
+    fig = TikzFigure()
+    fig.subfigure_axis(width=0.4)
+    fig.subfigure_axis(width=0.4).spy((0.2, 0.8), **SPY)
+    assert fig._axes_have_spies()

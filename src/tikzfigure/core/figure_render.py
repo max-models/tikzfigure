@@ -370,9 +370,8 @@ class FigureRenderMixin:
 
         Its spies copy one box, so its layers cannot mix with those of the picture.
         """
-        styles = [around._render_named_style(style) for style in around._named_styles]
-        options = [*self._figure_options(), *styles, around._document().setup]
-        return opens_spy_scope(" ".join(options))
+        definitions = [*around._figure_options(), around._document().setup]
+        return opens_spy_scope(",".join(self._figure_options()), ",".join(definitions))
 
     def _all_layer_names(self) -> list[str]:
         """The layers of the figure and its subfigures, from the lowest to the highest.
@@ -443,6 +442,16 @@ class FigureRenderMixin:
             self.document_setup or "", self._needed_packages(), self._needed_libraries()
         )
 
+    def _axes_have_spies(self) -> bool:
+        """Whether an axis of the grid has a spy, which is one of the figure."""
+        cells = [*self._subfigure_axes, *self._subfigure_grid.values()]
+        return any(
+            re.search(r"\\spy(?![A-Za-z])", item.to_tikz())
+            for axis in (cell[0] for cell in cells)
+            if isinstance(axis, Axis2D)
+            for item in [*axis.items, *axis.extras]
+        )
+
     def _render_subfigures(
         self,
         use_layers: bool,
@@ -488,9 +497,8 @@ class FigureRenderMixin:
             code += self._render_objects(bool(names), verbose, output_unit)
         if not names:
             return code
-        # an axis of the grid can have a spy of the figure too
-        source = [*self._figure_options(), self._document().setup, code if own else ""]
-        if "spy" in " ".join(source):
+        source = [*self._figure_options(), self._document().setup, code]
+        if self._axes_have_spies() or (own and "spy" in " ".join(source)):
             names, code = self._draw_layers_here(names, code)
         return self._declare_shared_layers(names) + code
 
@@ -515,6 +523,13 @@ class FigureRenderMixin:
         output_unit: str | None = None,
         figure_environment: bool = True,
     ) -> str:
+        if self._subfigure_axes or self._subfigure_grid:
+            code = self._tikzpicture_opening(output_unit)
+            code += self._render_definitions(output_unit)
+            code += self._render_subfigures(use_layers, verbose, output_unit)
+            code = self._add_tabs(code + "\\end{tikzpicture}")
+            return code.replace(r"% {\end foreach}", "")
+
         tikz_script = ""
         if not skip_header:
             tikz_script += TIKZFIGURE_HEADER
@@ -541,15 +556,7 @@ class FigureRenderMixin:
             tikz_script += "\\end{axis}\n"
         tikz_script += "\\end{tikzpicture}"
 
-        if self._subfigure_axes or self._subfigure_grid:
-            subfig_tikz = self._tikzpicture_opening(output_unit)
-
-            subfig_tikz += self._render_definitions(output_unit)
-
-            subfig_tikz += self._render_subfigures(use_layers, verbose, output_unit)
-            subfig_tikz += "\\end{tikzpicture}"
-            tikz_script = subfig_tikz
-        elif figure_environment and (self._description or self._label):
+        if figure_environment and (self._description or self._label):
             figure_env = "\\begin{figure}\n" + tikz_script + "\n"
             if self._label:
                 figure_env += f"{TAB}\\label{{{self._label}}}\n"
