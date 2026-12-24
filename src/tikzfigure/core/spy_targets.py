@@ -13,6 +13,13 @@ from tikzfigure.core.scope import Scope
 from tikzfigure.core.spy import Spy
 
 _SPY_OPTION = re.compile(r"spy\s+(?:scope|using)")
+#: The definition of a style, also the old way.
+_STYLE = re.compile(
+    r"(?P<name>[^{}\[\],/=]+)/\.(?:append |prefix )?style\s*="
+    r"\s*(?:\{(?P<body>(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}|(?P<bare>[^{},]*))"
+    r"|\\tikzstyle\s*\{?(?P<old_name>[^{}=+]+)\}?\s*\+?="
+    r"\s*\[(?P<old_body>[^\]]*)\]"
+)
 _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
 
 #: The transformations of the scopes around an item. Only places in the same frame
@@ -20,9 +27,27 @@ _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
 Frame = tuple[str, ...]
 
 
-def opens_spy_scope(options: str) -> bool:
-    """Whether TikZ options make a scope one whose spies copy what is in it."""
-    return _SPY_OPTION.search(options) is not None
+def opens_spy_scope(options: str, definitions: str = "") -> bool:
+    """Whether TikZ options make a scope one whose spies copy what is in it.
+
+    Args:
+        options: The options of the scope, which can use and define styles.
+        definitions: TikZ code or options that may define the styles it uses.
+    """
+    styles: dict[str, str] = {}
+    for match in _STYLE.finditer(f"{options},{definitions}"):
+        name = (match["name"] or match["old_name"]).strip()
+        body = match["body"] or match["bare"] or match["old_body"] or ""
+        styles[name] = f"{styles.get(name, '')},{body}"
+    used = [_STYLE.sub("", options), "every scope"]
+    for text in used:  # grows by the styles that a style uses
+        if _SPY_OPTION.search(text):
+            return True
+        for option in text.split(","):
+            used.append(styles.pop(option.partition("=")[0].strip(), ""))
+            if not used[-1]:
+                used.pop()
+    return False
 
 
 def _inner_frame(item: Any, frame: Frame) -> Frame:
@@ -125,5 +150,6 @@ def unseen_targets(
                 or (node_frame == frame and _is_at(node, spy.on))
             )
         ]
-        found += [(spy, node) for node in others if _is_named(node, spy.on)]
+        if not any(_is_named(node, spy.on) for node, _ in _nodes(items)):
+            found += [(spy, node) for node in others if _is_named(node, spy.on)]
     return found
