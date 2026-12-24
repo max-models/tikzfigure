@@ -369,8 +369,11 @@ class FigureRenderMixin:
 
         Its spies copy one box, so its layers cannot mix with those of the picture.
         """
-        definitions = [*around._figure_options(), around._document().setup]
-        return opens_spy_scope(",".join(self._figure_options()), ",".join(definitions))
+        return opens_spy_scope(
+            ",\n".join(self._figure_options()),
+            ",\n".join(around._figure_options()),
+            around._document().setup,
+        )
 
     def _all_layer_names(self) -> list[str]:
         """The layers of the figure and its subfigures, from the lowest to the highest.
