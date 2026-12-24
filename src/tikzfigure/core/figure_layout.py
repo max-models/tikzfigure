@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from tikzfigure.core.axis import Axis2D
 from tikzfigure.core.constants import TAB
-from tikzfigure.core.figure_render import layer_order
+from tikzfigure.core.figure_render import SPY_SUBFIGURE_LAYER
 
 if TYPE_CHECKING:
     from tikzfigure.core.figure import TikzFigure
@@ -189,6 +189,14 @@ class FigureLayoutMixin:
         result += "\\end{groupplot}\n"
         return result
 
+    @staticmethod
+    def _on_layer(name: str, code: str) -> str:
+        return f"\\begin{{pgfonlayer}}{{{name}}}\n{code}\\end{{pgfonlayer}}{{{name}}}\n"
+
+    def _axes_on_layer(self, code: str) -> str:
+        """Put the axes of a grid on layer 0."""
+        return self._on_layer("0", code)
+
     def _render_subfigure(
         self,
         figure: TikzFigure,
@@ -196,15 +204,26 @@ class FigureLayoutMixin:
         use_layers: bool = True,
         verbose: bool = False,
         output_unit: str | None = None,
+        all_on_layers: bool = False,
     ) -> str:
         """A whole figure as a scope, which keeps what it defines to itself."""
         options = ",\n".join([shift, *figure._figure_options(output_unit)])
         declared = [function.name for function in self.declared_functions]
         content = figure._render_definitions(output_unit, declared)
-        content += figure._render_layers(use_layers, verbose, output_unit, around=self)
+        one_piece = all_on_layers and figure._is_one_piece(self)
+        if all_on_layers and not one_piece:
+            figure._warn_of_unseen_targets()
+            content += figure._render_content(True, verbose, output_unit)
+        else:
+            content += figure._render_layers(
+                use_layers, verbose, output_unit, around=self
+            )
         if figure._subfigure_axes:
-            content += figure._render_subfigure_axes(output_unit)
-        return f"\\begin{{scope}}[{options}]\n{indent(content, TAB)}\\end{{scope}}\n"
+            axes = figure._render_subfigure_axes(output_unit)
+            on_layer = all_on_layers and not one_piece
+            content += self._axes_on_layer(axes) if on_layer else axes
+        code = f"\\begin{{scope}}[{options}]\n{indent(content, TAB)}\\end{{scope}}\n"
+        return self._on_layer(SPY_SUBFIGURE_LAYER, code) if one_piece else code
 
     def _render_mixed_grid(
         self,
@@ -213,7 +232,19 @@ class FigureLayoutMixin:
         use_layers: bool = True,
         verbose: bool = False,
         output_unit: str | None = None,
+        all_on_layers: bool = False,
     ) -> str:
+        """The subfigures of a grid with whole figures, each in a scope.
+
+        Args:
+            num_rows: Number of rows of the grid.
+            num_cols: Number of columns of the grid.
+            use_layers: Whether to draw on layers.
+            verbose: Unused; reserved for future debug output.
+            output_unit: Unit to convert the lengths to.
+            all_on_layers: Whether everything must be on a layer, also what is in a
+                figure with only one.
+        """
         textwidth_cm = 14.0
         h_sep = self.GROUPPLOT_HORIZONTAL_SEP_CM
         v_sep = self.GROUPPLOT_VERTICAL_SEP_CM
@@ -255,23 +286,6 @@ class FigureLayoutMixin:
             y_offsets.append(y_offsets[-1] - row_heights[r] - v_sep)
 
         result = ""
-        names = {
-            name
-            for item_data in self._subfigure_grid.values()
-            if isinstance(item_data[0], TikzFigure)
-            for name in item_data[0]._layer_names()
-        }
-        if use_layers and names:
-            # figures share the layers; what is on none of them is on the main one
-            layers = sorted(names, key=layer_order)
-            if "main" not in names:
-                layers.insert(0, "main")
-            result += "% Define the layers library\n"
-            for name in layers:
-                if name != "main":
-                    result += f"\\pgfdeclarelayer{{{name}}}\n"
-            result += f"\\pgfsetlayers{{{','.join(layers)}}}\n"
-
         for row in range(num_rows):
             for col in range(num_cols):
                 if (row, col) not in self._subfigure_grid:
@@ -309,6 +323,8 @@ class FigureLayoutMixin:
                             f"\\begin{{axis}}[domain={xmin}:{xmax}, ",
                             1,
                         )
+                    if all_on_layers:
+                        axis_tikz = self._axes_on_layer(axis_tikz)
                     for line in axis_tikz.split("\n"):
                         if line.strip():
                             result += f"{TAB}{line}\n"
@@ -320,6 +336,7 @@ class FigureLayoutMixin:
                         use_layers,
                         verbose,
                         output_unit,
+                        all_on_layers,
                     )
 
         return result

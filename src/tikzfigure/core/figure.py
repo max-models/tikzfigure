@@ -33,6 +33,7 @@ from tikzfigure.core.plot import Plot3D, TikzPlot
 from tikzfigure.core.polygon import Polygon, Square, Triangle
 from tikzfigure.core.raw import RawTikz
 from tikzfigure.core.rectangle import Rectangle
+from tikzfigure.core.references import PictureNames
 from tikzfigure.core.restore import nodes_by_label, restore_item, restore_nodes
 from tikzfigure.core.scope import Scope
 from tikzfigure.core.serialization import deserialize_tikz_value, serialize_tikz_value
@@ -931,6 +932,26 @@ class TikzFigure(
 
     spy = add_spy
 
+    # ------------------------------------------------------------- #
+    # Private methods
+
+    def _subfigure_items(self) -> list[list[Any]]:
+        """The items of each whole figure in the grid."""
+        return [fig._items() for fig in self._figures()[1:]]
+
+    def _picture_names(self) -> PictureNames:
+        return PictureNames(self._items(), self._subfigure_items())
+
+    def _get_node(self, label: str) -> Node | Coordinate:
+        """The node with this label, in the figure or else in a subfigure."""
+        try:
+            return self.layers.get_node(label)
+        except ValueError:
+            node = self._picture_names().find(label)
+            if node is None:
+                raise
+            return node
+
     def add_spy_scope(
         self,
         layer: int = 0,
@@ -983,7 +1004,7 @@ class TikzFigure(
             layer=layer,
             comment=comment,
             options=scope_options,
-            node_resolver=self.layers.get_node,
+            node_resolver=self._get_node,
             library_loader=self.usetikzlibrary,
             **scope_kwargs,
         )
@@ -1034,7 +1055,7 @@ class TikzFigure(
         node_resolver = (
             active_container.get_node
             if active_container is not None
-            else self.layers.get_node
+            else self._get_node
         )
         loop_obj = Loop(
             variable=variable,
@@ -1066,7 +1087,7 @@ class TikzFigure(
         node_resolver = (
             active_container.get_node
             if active_container is not None
-            else self.layers.get_node
+            else self._get_node
         )
         scope_obj = Scope(
             layer=layer,
@@ -1185,6 +1206,11 @@ class TikzFigure(
         if self._tikz_code:
             self._load_tikz_code(self._tikz_code)
 
+    def _check_names(self) -> None:
+        """Refuse names that lead TikZ to another node than the figure means."""
+        items = [item for layer in self.layers.draw_order() for item in layer.items]
+        PictureNames(items, self._subfigure_items()).check_names()
+
     # ------------------------------------------------------------- #
     # Public methods
 
@@ -1202,9 +1228,6 @@ class TikzFigure(
         for item in items:
             self._sync_node_counter_from_label(getattr(item, "label", None))
             self._learn_labels(getattr(item, "items", None) or [])
-
-    # ------------------------------------------------------------- #
-    # Private methods
 
     @staticmethod
     def _coerce_path_input(
@@ -1314,12 +1337,12 @@ class TikzFigure(
                 # Try exact label first; if not found and the string
                 # contains a dot, split into label + anchor.
                 try:
-                    nodes_cleaned.append(self.layers.get_node(node))
+                    nodes_cleaned.append(self._get_node(node))
                     node_anchors.append(None)
                 except ValueError:
                     if "." in node:
                         label_part, anchor_part = node.rsplit(".", 1)
-                        nodes_cleaned.append(self.layers.get_node(label_part))
+                        nodes_cleaned.append(self._get_node(label_part))
                         node_anchors.append(anchor_part)
                     else:
                         raise
@@ -1390,13 +1413,8 @@ class TikzFigure(
 
         return figure_to_python(self, name=name, header=header, verify=verify)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize this figure to a plain dictionary.
-
-        Returns:
-            A dictionary capturing all figure settings, layers, variables,
-            and colors, suitable for round-tripping via :meth:`from_dict`.
-        """
+    def _as_dict(self) -> dict[str, Any]:
+        """:meth:`to_dict` without the check."""
         layers_dict: dict[Any, list[dict[str, Any]]] = {}
         for layer_label, layer in self._layers.layers.items():
             layers_dict[layer_label] = [item.to_dict() for item in layer.items]
@@ -1454,6 +1472,21 @@ class TikzFigure(
             raise TypeError("Serialized figure data must remain a dict.")
         return serialized
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this figure to a plain dictionary.
+
+        Returns:
+            A dictionary capturing all figure settings, layers, variables,
+            and colors, suitable for round-tripping via :meth:`from_dict`.
+
+        Raises:
+            ValueError: If the figure refers to a node of a subfigure, and another
+                node of the picture has the same name.
+        """
+        if self._subfigure_grid and self._has_own_objects():
+            self._picture_names().check_nodes()  # saved as names
+        return self._as_dict()
+
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "TikzFigure":
         """Reconstruct a TikzFigure from a dictionary.
@@ -1508,9 +1541,18 @@ class TikzFigure(
             _layer_label(label): restore_nodes(items)
             for label, items in restored.get("layers", {}).items()
         }
-        node_lookup = nodes_by_label(
-            [item for items in layers_data.values() for item in items]
-        )
+        for entry in restored.get("subfigure_grid", []):
+            row, column = entry["cell"]
+            item_type = Axis2D if entry["item"]["type"] == "Axis2D" else cls
+            item = item_type.from_dict(entry["item"])
+            fig._subfigure_grid[(row, column)] = (item, *entry["size"])
+        fig._subfigure_position = len(fig._subfigure_grid)
+        node_lookup = {
+            **fig._picture_names().subfigure_nodes,
+            **nodes_by_label(
+                [item for items in layers_data.values() for item in items]
+            ),
+        }
 
         # Reconstruct layers in order
         for layer_label, items_data in layers_data.items():
@@ -1530,12 +1572,6 @@ class TikzFigure(
             fig._subfigure_axes.append(
                 (Axis2D.from_dict(entry["axis"]), entry["width"])
             )
-        for entry in restored.get("subfigure_grid", []):
-            row, column = entry["cell"]
-            item_type = Axis2D if entry["item"]["type"] == "Axis2D" else cls
-            item = item_type.from_dict(entry["item"])
-            fig._subfigure_grid[(row, column)] = (item, *entry["size"])
-        fig._subfigure_position = len(fig._subfigure_grid)
 
         return fig
 
@@ -1827,6 +1863,13 @@ class TikzFigure(
         node2_obj: Node | Coordinate = (
             self.layers.get_node(node2) if isinstance(node2, str) else node2
         )
+
+        names = self._picture_names()
+        if names.is_in_subfigure(node1_obj) or names.is_in_subfigure(node2_obj):
+            raise ValueError(
+                "A subfigure has coordinates of its own, so the figure cannot use the "
+                "ones of its nodes. Add the midpoint to the subfigure."
+            )
 
         if node1_obj.x is None or node1_obj.y is None:
             raise ValueError(
@@ -2269,20 +2312,24 @@ class TikzFigure(
             raise ValueError("targets parameter must be a list of nodes/coordinates.")
 
         resolved_targets: list[str] = []
+        nodes: dict[str, Node | Coordinate] = {}
         for target in targets:
             if isinstance(target, (Node, Coordinate)):
+                self._picture_names().check(target)
                 if not target.label:
                     raise ValueError(
                         "Fit targets must reference labeled nodes/coordinates."
                     )
                 resolved_targets.append(target.label)
+                nodes[target.label] = target
             elif isinstance(target, str):
                 try:
-                    resolved_targets.append(self.layers.get_node(target).label or "")
+                    nodes[target] = self._get_node(target)
+                    resolved_targets.append(target)
                 except ValueError:
                     if "." in target:
                         label_part, _anchor_part = target.rsplit(".", 1)
-                        self.layers.get_node(label_part)
+                        nodes[label_part] = self._get_node(label_part)
                         resolved_targets.append(target)
                     else:
                         raise
@@ -2297,6 +2344,7 @@ class TikzFigure(
 
         fit = Fit(
             targets=resolved_targets,
+            node_lookup=nodes,
             content=content,
             label=label,
             comment=comment,
@@ -3035,7 +3083,7 @@ class TikzFigure(
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, TikzFigure):
             return NotImplemented
-        return self.to_dict() == other.to_dict()
+        return self._as_dict() == other._as_dict()
 
     # ------------------------------------------------------------- #
     def __repr__(self) -> str:

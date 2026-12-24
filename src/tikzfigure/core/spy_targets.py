@@ -13,11 +13,75 @@ from tikzfigure.core.scope import Scope
 from tikzfigure.core.spy import Spy
 
 _SPY_OPTION = re.compile(r"spy\s+(?:scope|using)")
+#: A comment, with the line end and the indentation that TeX leaves out after it.
+_COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%[^\n]*(?:\n[ \t]*)?")
+#: The start of the definition of a style or another key, also the old way.
+_STYLE = re.compile(
+    r"(?P<name>[^{}\[\],/=]+)/\.(?P<handler>[^{}=,]*)=\s*"
+    r"|\\tikzstyle\s*\{?(?P<old_name>[^{}=+]+)\}?\s*\+?=\s*"
+)
 _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
 
 #: The transformations of the scopes around an item. Only places in the same frame
 #: can be compared.
 Frame = tuple[str, ...]
+
+
+def _group_end(text: str, start: int) -> int:
+    """The end of the group in braces or brackets at ``start``, or of an option."""
+    depth = 0
+    for place in re.compile(r"\\.|[{}\[\],]", re.DOTALL).finditer(text, start):
+        if place[0] in "{[":
+            depth += 1
+        elif place[0] in "}]":
+            depth -= 1
+            if depth <= 0:
+                return place.end() if depth == 0 else place.start()
+        elif place[0] == "," and depth == 0:
+            return place.start()
+    return len(text)
+
+
+def _split_styles(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """TikZ code without its definitions of styles, and these by name."""
+    text = _COMMENT.sub(r"\1", text)
+    rest, styles, end = "", [], 0
+    while match := _STYLE.search(text, end):
+        rest += text[end : match.start()]
+        start, end = match.end(), _group_end(text, match.end())
+        if "args" in (match["handler"] or "") and text[end : end + 1] == "{":
+            # the first group is the pattern or the number of the arguments
+            start, end = end, _group_end(text, end)
+        styles.append(((match["name"] or match["old_name"]).strip(), text[start:end]))
+    return rest + text[end:], styles
+
+
+def opens_spy_scope(options: str, around: str = "", setup: str = "") -> bool:
+    """Whether TikZ options make a scope one whose spies copy what is in it.
+
+    Args:
+        options: The options of the scope, which can use and define styles.
+        around: The options of the picture, which can define the styles it uses.
+        setup: The code before the picture, which can do so too. What cannot be read
+            there, such as an option in a macro, counts as used.
+    """
+    used, styles = _split_styles(options)
+    unread, defined = _split_styles(setup)
+    if _SPY_OPTION.search(unread):
+        return True
+    styles += _split_styles(around)[1] + defined
+    used += ",every scope"
+    while not _SPY_OPTION.search(used):
+        found = [
+            style
+            for style in styles
+            if re.search(rf"(?:^|[,{{=/])\s*{re.escape(style[0])}\s*(?:$|[,}}=])", used)
+        ]
+        if not found:
+            return False
+        styles = [style for style in styles if style not in found]
+        used = ",".join([used, *(body for _, body in found)])
+    return True
 
 
 def _inner_frame(item: Any, frame: Frame) -> Frame:
@@ -88,7 +152,9 @@ def _is_at(node: Node, target: Any) -> bool:
 
 
 def unseen_targets(
-    items: Iterable[Any], styles: Iterable[dict[str, Any]]
+    items: Iterable[Any],
+    styles: Iterable[dict[str, Any]],
+    elsewhere: Iterable[Any] = (),
 ) -> list[tuple[Spy, Node]]:
     """The spies that look at a node outside of their spy scope, with that node.
 
@@ -97,8 +163,11 @@ def unseen_targets(
     Args:
         items: What the figure draws.
         styles: Its named styles, which can make a scope a spy scope.
+        elsewhere: What is drawn in other coordinates, so only names can be compared.
     """
     items = list(items)
+    others = [node for node, _ in _nodes(elsewhere)]
+    own_labels = {node.label for node, _ in _nodes(items)}
     spy_styles = {
         style["name"]
         for style in styles
@@ -115,5 +184,10 @@ def unseen_targets(
                 _is_named(node, spy.on)
                 or (node_frame == frame and _is_at(node, spy.on))
             )
+        ]
+        found += [
+            (spy, node)
+            for node in others
+            if node.label not in own_labels and _is_named(node, spy.on)
         ]
     return found
