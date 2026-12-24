@@ -347,3 +347,91 @@ def test_layer_of_the_new_node_in_a_scope():
     assert a.right_of(label="b").layer == 3
     assert a.right_of(label="c", layer=7) is scope.items[-1]
     assert list(fig.layers.layers) == [3]
+
+
+def _places(fig: TikzFigure, path) -> dict[str, list[tuple[float, float]]]:
+    """The places of the words on the page in cm, from the first "A"."""
+    import pymupdf
+
+    fig.compile_pdf(path)
+    with pymupdf.open(path) as pdf:
+        words = pdf[0].get_text("words")
+    cm = 72 / 2.54
+    places: dict[str, list[tuple[float, float]]] = {}
+    for x0, y0, x1, y1, text, *_ in words:
+        places.setdefault(text, []).append(((x0 + x1) / 2 / cm, -(y0 + y1) / 2 / cm))
+    x, y = min(places["A"])
+    return {k: sorted((a - x, b - y) for a, b in v) for k, v in places.items()}
+
+
+@pytest.mark.latex
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="needs pdflatex")
+@pytest.mark.parametrize("copied", [False, True])
+@pytest.mark.parametrize("target", ["node", "labelled", "coordinate"])
+@pytest.mark.parametrize("container", ["figure", "scope", "loop"])
+def test_a_place_beside_an_object(container, target, copied, tmp_path):
+    fig = TikzFigure()
+    place = fig
+    if container == "scope":
+        place = fig.add_scope(xshift="1cm")
+    elif container == "loop":
+        place = fig.add_loop("i", [0, 5])
+    x = "\\i" if container == "loop" else 0
+    label = {"label": "a"} if target == "labelled" else {}
+    a = place.add_node(x, 0, content="A", **label)
+    if target == "coordinate":
+        a = place.add_coordinate("p", x, 0)
+    names = dict(zip("BCDE", DIRECTIONS))
+    for name, direction in names.items():
+        place.add_node(content=name, node_distance="2cm", **{direction: a})
+    fig = fig.copy() if copied else fig
+    places = _places(fig, tmp_path / "a.pdf")
+    expected = {"A": (0, 0), "B": (2, 0), "C": (-2, 0), "D": (0, 2), "E": (0, -2)}
+    shifts = [0, 5] if container == "loop" else [0]
+    for name, (dx, dy) in expected.items():
+        assert len(places[name]) == len(shifts)
+        for found, shift in zip(places[name], shifts):
+            assert found == pytest.approx((dx + shift, dy), abs=0.02)
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+def test_an_object_gives_the_code_of_its_name(direction):
+    by_object, by_name = TikzFigure(), TikzFigure()
+    a = by_object.add_node(0, 0, content="A")  # the automatic label is node0
+    by_object.add_node(content="B", **{direction: a})
+    by_name.add_node(0, 0, content="A", label="node0")
+    by_name.add_node(content="B", **{direction: "node0"})
+    assert str(by_object) == str(by_name)
+    assert f"{direction.replace('_', ' ')}=node0]" in str(by_object)
+    assert "(node0)" in str(by_object)
+    assert Node(content="B", **{direction: a}).kwargs == {direction: "node0"}
+
+
+def test_an_object_without_a_label():
+    outside = Node(0, 0, content="A")
+    with pytest.raises(ValueError, match="right_of needs a node with a label"):
+        TikzFigure().add_node(content="B", right_of=outside)
+
+    fig = TikzFigure()
+    inside = fig.add_scope().add_node(0, 0, content="A")
+    assert inside.label == ""
+    new = fig.add_node(content="B", right_of=inside)
+    assert (inside.label, new.label) == ("node0", "node1")
+    assert new.kwargs == {"right_of": "node0"}
+
+
+@pytest.mark.parametrize("direction", DIRECTIONS)
+@pytest.mark.parametrize("wrong", [3, (0, 0), TikzFigure(), True])
+def test_another_type_is_refused(direction, wrong):
+    fig = TikzFigure()
+    with pytest.raises(TypeError, match=f"{direction} needs a node, a coordinate"):
+        fig.add_node(content="B", **{direction: wrong})
+    assert fig.layers.get_nodes() == []
+
+
+def test_a_copy_of_a_node_placed_beside_another_object():
+    fig = TikzFigure()
+    a, b = fig.add_node(0, 0, label="a"), fig.add_node(3, 0, label="b")
+    placed = fig.add_node(right_of=a, label="c")
+    assert placed.copy(right_of=b).kwargs == {"right_of": "b"}
+    assert TikzFigure.from_dict(fig.to_dict()) == fig

@@ -21,6 +21,29 @@ if TYPE_CHECKING:
     from tikzfigure.core.placement import Place
 
 
+#: The options that place a node beside another one, whose name they take.
+DIRECTIONS = ("above_of", "below_of", "left_of", "right_of")
+
+
+def name_beside(direction: str, target: Any) -> str:
+    """The name of the node or coordinate that another node is placed beside."""
+    if isinstance(target, str):
+        return target
+    if not isinstance(target, (Node, Coordinate)):
+        raise TypeError(
+            f"{direction} needs a node, a coordinate or a name, "
+            f"not {type(target).__name__}."
+        )
+    if not target.label:
+        place = target._place if isinstance(target, Node) else None
+        if place is None or place.figure is None:
+            raise ValueError(
+                f"{direction} needs a node with a label, or one in a figure."
+            )
+        place.figure._assign_auto_node_label(target)
+    return target.label
+
+
 class Node(TikzObject):
     """A TikZ node with an optional position, content, and styling options.
 
@@ -95,10 +118,10 @@ class Node(TikzObject):
         above_right: str | None = None,
         below_left: str | None = None,
         below_right: str | None = None,
-        above_of: str | None = None,
-        below_of: str | None = None,
-        left_of: str | None = None,
-        right_of: str | None = None,
+        above_of: "Node | Coordinate | str | None" = None,
+        below_of: "Node | Coordinate | str | None" = None,
+        left_of: "Node | Coordinate | str | None" = None,
+        right_of: "Node | Coordinate | str | None" = None,
         node_distance: str | None = None,
         # Transformations
         rotate: float | None = None,
@@ -194,10 +217,10 @@ class Node(TikzObject):
             above_right: Place above-right.
             below_left: Place below-left.
             below_right: Place below-right.
-            above_of: Place above a named node.
-            below_of: Place below a named node.
-            left_of: Place left of a named node.
-            right_of: Place right of a named node.
+            above_of: Place above a node, given as an object or by its name.
+            below_of: Place below a node, given as an object or by its name.
+            left_of: Place left of a node, given as an object or by its name.
+            right_of: Place right of a node, given as an object or by its name.
             node_distance: Distance for relative positioning (e.g. ``"1cm"``).
             rotate: Rotation angle in degrees.
             xshift: Horizontal shift (e.g. ``"1cm"``).
@@ -251,6 +274,10 @@ class Node(TikzObject):
             "kwargs",
             "__class__",
         }
+
+        for direction in DIRECTIONS:
+            if _params[direction] is not None:
+                _params[direction] = name_beside(direction, _params[direction])
 
         tikz_kwargs = dict(kwargs)
         tikz_kwargs.update(
@@ -419,7 +446,7 @@ class Node(TikzObject):
 
     def _add_beside(self, direction: str, kwargs: dict[str, Any]) -> "Node":
         """Add a node relative to this one, where this one is."""
-        positions = {"x", "y", "z", "right_of", "left_of", "above_of", "below_of"}
+        positions = {"x", "y", "z", *DIRECTIONS}
         if given := sorted(positions & kwargs.keys()):
             raise ValueError(
                 f"{direction}() sets the position of the new node, so it does not "
@@ -430,13 +457,7 @@ class Node(TikzObject):
                 f"{direction}() needs a node that is in a figure: "
                 "add this one first, with add_node() or add()."
             )
-        if not self.label:
-            if self._place.figure is None:
-                raise ValueError(
-                    f"{direction}() needs a node with a label, or one in a figure."
-                )
-            self._place.figure._assign_auto_node_label(self)
-        return self._place.add_node(**{direction: self.label}, **kwargs)
+        return self._place.add_node(**{direction: self}, **kwargs)
 
     def right_of(self, **kwargs: Any) -> "Node":
         """Add a node to the right of this one, to the same figure.

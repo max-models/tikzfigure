@@ -24,7 +24,7 @@ from tikzfigure.core.layer import LayerCollection
 from tikzfigure.core.line import Line
 from tikzfigure.core.loop import Loop
 from tikzfigure.core.matrix import Matrix, MatrixLibrary
-from tikzfigure.core.node import Node
+from tikzfigure.core.node import DIRECTIONS, Node, name_beside
 from tikzfigure.core.parabola import Parabola
 from tikzfigure.core.path import TikzPath
 from tikzfigure.core.path_builder import NodePathBuilder, SegmentOption
@@ -237,10 +237,10 @@ class TikzFigure(
         above_right: str | None = None,
         below_left: str | None = None,
         below_right: str | None = None,
-        above_of: str | None = None,
-        below_of: str | None = None,
-        left_of: str | None = None,
-        right_of: str | None = None,
+        above_of: Node | Coordinate | str | None = None,
+        below_of: Node | Coordinate | str | None = None,
+        left_of: Node | Coordinate | str | None = None,
+        right_of: Node | Coordinate | str | None = None,
         node_distance: str | TikzDimension | None = None,
         # Transformations
         rotate: float | None = None,
@@ -338,10 +338,10 @@ class TikzFigure(
             above_right: Place above-right.
             below_left: Place below-left.
             below_right: Place below-right.
-            above_of: Place above a named node.
-            below_of: Place below a named node.
-            left_of: Place left of a named node.
-            right_of: Place right of a named node.
+            above_of: Place above a node, given as an object or by its name.
+            below_of: Place below a node, given as an object or by its name.
+            left_of: Place left of a node, given as an object or by its name.
+            right_of: Place right of a node, given as an object or by its name.
             node_distance: Distance for relative positioning
                 (e.g. ``"1cm"``).
             rotate: Rotation angle in degrees.
@@ -522,6 +522,11 @@ class TikzFigure(
             label = x
             x = None
             explicit_label = True
+
+        # a node without a name gets one here, before the new node takes the next
+        for direction in DIRECTIONS:
+            if direction in tikz_kwargs:
+                tikz_kwargs[direction] = name_beside(direction, tikz_kwargs[direction])
 
         if label is None:
             label = f"node{self._node_counter}"
