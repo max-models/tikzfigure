@@ -163,6 +163,8 @@ def test_a_spy_on_a_point_in_the_second_cell(tmp_path) -> None:
     assert sorted(texts) == [("B", 10), ("C", 10), ("D", 10), ("D", 20), ("O", 10)]
 
 
+@pytest.mark.latex
+@pdflatex
 def test_the_copy_shows_an_axis_beside_the_objects_of_a_subfigure(tmp_path) -> None:
     fig = TikzFigure(rows=1, cols=1)
     sub = fig.add_subfigure()
