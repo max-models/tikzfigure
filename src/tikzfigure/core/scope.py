@@ -20,6 +20,7 @@ from tikzfigure.core.spy import (
     SpyLibrary,
     SpyScopeMode,
 )
+from tikzfigure.core.spy_points import check_spy_scope
 from tikzfigure.options import OptionInput
 
 
@@ -407,6 +408,7 @@ class Scope(ItemContainer, FigurePathMixin, TikzObject):
 
     def to_tikz(self, output_unit: str | None = None) -> str:
         options = self.tikz_options(output_unit)
+        check_spy_scope(options)
         begin = f"\\begin{{scope}}[{options}]\n" if options else "\\begin{scope}\n"
         body = "".join(item.to_tikz(output_unit) for item in self._items)
         scope_str = begin + body + "\\end{scope}\n"

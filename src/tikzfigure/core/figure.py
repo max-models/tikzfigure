@@ -1541,10 +1541,19 @@ class TikzFigure(
             _layer_label(label): restore_nodes(items)
             for label, items in restored.get("layers", {}).items()
         }
+
+        def restore_axis(data: dict[str, Any]) -> Axis2D:
+            axis = Axis2D.from_dict(data)
+            axis._library_loader = fig.usetikzlibrary
+            axis._spy_scope_enabler = fig._ensure_figure_spy_scope
+            return axis
+
         for entry in restored.get("subfigure_grid", []):
             row, column = entry["cell"]
-            item_type = Axis2D if entry["item"]["type"] == "Axis2D" else cls
-            item = item_type.from_dict(entry["item"])
+            restore = (
+                restore_axis if entry["item"]["type"] == "Axis2D" else cls.from_dict
+            )
+            item = restore(entry["item"])
             fig._subfigure_grid[(row, column)] = (item, *entry["size"])
         fig._subfigure_position = len(fig._subfigure_grid)
         node_lookup = {
@@ -1563,15 +1572,10 @@ class TikzFigure(
 
         # Reconstruct axes
         for axis_data in restored.get("axes", []):
-            axis = Axis2D.from_dict(axis_data)
-            axis._library_loader = fig.usetikzlibrary
-            axis._spy_scope_enabler = fig._ensure_figure_spy_scope
-            fig.axes.append(axis)
+            fig.axes.append(restore_axis(axis_data))
 
         for entry in restored.get("subfigure_axes", []):
-            fig._subfigure_axes.append(
-                (Axis2D.from_dict(entry["axis"]), entry["width"])
-            )
+            fig._subfigure_axes.append((restore_axis(entry["axis"]), entry["width"]))
 
         return fig
 
