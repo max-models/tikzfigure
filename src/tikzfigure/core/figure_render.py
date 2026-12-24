@@ -13,6 +13,7 @@ from tikzfigure.core.automatic_labels import (
     unneeded_labels,
 )
 from tikzfigure.core.axis import Axis2D
+from tikzfigure.core.axis_range import has_plot, render_axis_range
 from tikzfigure.core.constants import TAB
 from tikzfigure.core.latex_packages import find_requirements, loads_unknown_code
 from tikzfigure.core.layer import Tikzlayer
@@ -540,9 +541,17 @@ class FigureRenderMixin:
 
         tikz_script += self._render_definitions(output_unit)
 
+        axis_range = ""
+        items = self._items()
+        if self.ndim == 3 and (items or self._grid):
+            if not self.axes and not has_plot(items):
+                axis_range = render_axis_range(items, output_unit)
+
         if self.ndim == 3:
             tikz_script += "\\begin{axis}[\n"
             tikz_script += "view={20}{30},\n"
+            if axis_range and not self._grid:  # the grid is larger than the axis
+                tikz_script += "clip=false,\n"
             if self._show_axes:
                 tikz_script += "axis lines=center,\n"
                 tikz_script += "xlabel={$x$},\n"
@@ -552,6 +561,7 @@ class FigureRenderMixin:
             else:
                 tikz_script += "hide axis\n"
             tikz_script += f"{TAB}]\n"
+            tikz_script += axis_range
 
         tikz_script += self._render_layers(use_layers, verbose, output_unit)
 
