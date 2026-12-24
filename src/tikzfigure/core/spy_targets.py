@@ -13,9 +13,11 @@ from tikzfigure.core.scope import Scope
 from tikzfigure.core.spy import Spy
 
 _SPY_OPTION = re.compile(r"spy\s+(?:scope|using)")
-#: The start of the definition of a style, also the old way.
+#: A comment, with the line end and the indentation that TeX leaves out after it.
+_COMMENT = re.compile(r"(?<!\\)((?:\\\\)*)%[^\n]*(?:\n[ \t]*)?")
+#: The start of the definition of a style or another key, also the old way.
 _STYLE = re.compile(
-    r"(?P<name>[^{}\[\],/=]+)/\.(?:append |prefix )?e?style(?P<arguments>[^{}=,]*)=\s*"
+    r"(?P<name>[^{}\[\],/=]+)/\.(?P<handler>[^{}=,]*)=\s*"
     r"|\\tikzstyle\s*\{?(?P<old_name>[^{}=+]+)\}?\s*\+?=\s*"
 )
 _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
@@ -42,26 +44,32 @@ def _group_end(text: str, start: int) -> int:
 
 def _split_styles(text: str) -> tuple[str, list[tuple[str, str]]]:
     """TikZ code without its definitions of styles, and these by name."""
+    text = _COMMENT.sub(r"\1", text)
     rest, styles, end = "", [], 0
     while match := _STYLE.search(text, end):
         rest += text[end : match.start()]
         start, end = match.end(), _group_end(text, match.end())
-        if "args" in (match["arguments"] or "") and text[end : end + 1] == "{":
+        if "args" in (match["handler"] or "") and text[end : end + 1] == "{":
             # the first group is the pattern or the number of the arguments
             start, end = end, _group_end(text, end)
         styles.append(((match["name"] or match["old_name"]).strip(), text[start:end]))
     return rest + text[end:], styles
 
 
-def opens_spy_scope(options: str, definitions: str = "") -> bool:
+def opens_spy_scope(options: str, around: str = "", setup: str = "") -> bool:
     """Whether TikZ options make a scope one whose spies copy what is in it.
 
     Args:
         options: The options of the scope, which can use and define styles.
-        definitions: TikZ code or options that may define the styles it uses.
+        around: The options of the picture, which can define the styles it uses.
+        setup: The code before the picture, which can do so too. What cannot be read
+            there, such as an option in a macro, counts as used.
     """
     used, styles = _split_styles(options)
-    styles += _split_styles(definitions)[1]
+    unread, defined = _split_styles(setup)
+    if _SPY_OPTION.search(unread):
+        return True
+    styles += _split_styles(around)[1] + defined
     used += ",every scope"
     while not _SPY_OPTION.search(used):
         found = [
@@ -159,6 +167,7 @@ def unseen_targets(
     """
     items = list(items)
     others = [node for node, _ in _nodes(elsewhere)]
+    own_labels = {node.label for node, _ in _nodes(items)}
     spy_styles = {
         style["name"]
         for style in styles
@@ -176,6 +185,9 @@ def unseen_targets(
                 or (node_frame == frame and _is_at(node, spy.on))
             )
         ]
-        if not any(_is_named(node, spy.on) for node, _ in _nodes(items)):
-            found += [(spy, node) for node in others if _is_named(node, spy.on)]
+        found += [
+            (spy, node)
+            for node in others
+            if node.label not in own_labels and _is_named(node, spy.on)
+        ]
     return found

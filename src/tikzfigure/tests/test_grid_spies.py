@@ -163,6 +163,8 @@ def test_a_spy_on_a_point_in_the_second_cell(tmp_path) -> None:
     assert sorted(texts) == [("B", 10), ("C", 10), ("D", 10), ("D", 20), ("O", 10)]
 
 
+@pytest.mark.latex
+@pdflatex
 def test_the_copy_shows_an_axis_beside_the_objects_of_a_subfigure(tmp_path) -> None:
     fig = TikzFigure(rows=1, cols=1)
     sub = fig.add_subfigure()
@@ -223,10 +225,69 @@ def test_only_a_spy_style_in_use_makes_one_piece(where, used) -> None:
         ("zoom", "zoom/.style=", False),
         ("zoom", "zoom/.style={far}, far/.style={text=\\}}, spy scope", False),
         ("", "", False),
+        ("red, % c\n  zoom", "zoom/.style={spy scope}", True),
+        ("red, % zoom", "zoom/.style={spy scope}", False),
+        ("zoom", "a/.style={red}, % red :-}\n  zoom/.style={spy scope}", True),
+        ("zoom", "text=5\\%, zoom/.style={spy scope}", True),
+        ("zoom", "zoom/.code={\\pgfkeysalso{spy scope}}", True),
+        ("red", "zoom/.code={\\pgfkeysalso{spy scope}}", False),
+        ("zoom", "zoom/.style/.expanded={spy scope}", True),
+        ("zoom", "red, spy scope", False),
     ],
 )
 def test_the_options_that_open_a_spy_scope(options, definitions, expected) -> None:
     assert opens_spy_scope(options, definitions) == expected
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("\\tikzset{%\n  zoom/.style={spy scope},%\n}", True),
+        ("\\tikzset{\n  % the magnifier\n  far/.style={spy scope},\n}", False),
+        ("% spy scope", False),
+        (r"\usetikzlibrary{spy}", False),
+        # nobody can tell whether the options use the macro
+        (r"\newcommand{\zoom}{spy scope}", True),
+    ],
+)
+def test_the_code_before_the_picture_opens_a_spy_scope(setup, expected) -> None:
+    assert opens_spy_scope("red, zoom", setup=setup) == expected
+
+
+@pytest.mark.latex
+@pdflatex
+@pytest.mark.parametrize(
+    "style",
+    [
+        "%\n  zoom/.style={{{spy}}}",
+        "a/.style={{red}}, % red\n  zoom/.style={{{spy}}}",
+        "zoom/.code={{\\pgfkeysalso{{{spy}}}}}",
+    ],
+)
+def test_a_style_beside_comments_or_from_code_makes_a_copy(style, tmp_path) -> None:
+    style = style.format(spy="spy using outlines={circle, size=1cm, magnification=2}")
+    setup = f"\\usetikzlibrary{{spy}}\n\\tikzset{{{style}}}"
+    fig = TikzFigure(rows=1, cols=1, document_setup=setup)
+    sub = fig.add_subfigure()
+    sub._figure_setup = "zoom"
+    sub.add_node(0, 0, content="B", layer=2)
+    sub.add_node(0, 0.1, content="C", layer=0)
+    sub.add_raw(r"\spy on (0,0) in node at (3,3);")
+    fig.add_node(-3, 0, content="O", layer=1)
+    texts = drawn(fig, tmp_path / "a.pdf")
+    assert sorted(texts) == [("B", 10), ("B", 20), ("C", 10), ("C", 20), ("O", 10)]
+
+
+@pytest.mark.parametrize("position", ["$(x)!0.5!(y)$", "$(y)!0.5!(x)$"])
+def test_a_position_between_an_own_node_and_one_of_a_subfigure_warns(position) -> None:
+    fig = TikzFigure(rows=1, cols=1)
+    fig.add_subfigure().add_node(1, 0, content="B", label="y")
+    with fig.add_spy_scope() as local:
+        local.node(-3, 0, content="A", label="x")
+        local.spy(position, **SPY)
+    with pytest.warns(UserWarning, match="outside of its spy scope") as warned:
+        fig.generate_tikz()
+    assert len(warned) == 1
 
 
 def test_every_scope_can_be_a_spy_scope() -> None:
