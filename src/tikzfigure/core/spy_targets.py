@@ -13,18 +13,44 @@ from tikzfigure.core.scope import Scope
 from tikzfigure.core.spy import Spy
 
 _SPY_OPTION = re.compile(r"spy\s+(?:scope|using)")
-#: The definition of a style, also the old way.
+#: The start of the definition of a style, also the old way.
 _STYLE = re.compile(
-    r"(?P<name>[^{}\[\],/=]+)/\.(?:append |prefix )?style\s*="
-    r"\s*(?:\{(?P<body>(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}|(?P<bare>[^{},]*))"
-    r"|\\tikzstyle\s*\{?(?P<old_name>[^{}=+]+)\}?\s*\+?="
-    r"\s*\[(?P<old_body>[^\]]*)\]"
+    r"(?P<name>[^{}\[\],/=]+)/\.(?:append |prefix )?e?style(?P<arguments>[^{}=,]*)=\s*"
+    r"|\\tikzstyle\s*\{?(?P<old_name>[^{}=+]+)\}?\s*\+?=\s*"
 )
 _TRANSFORMATION = re.compile(r"shift|scale|rotate|slant|cm=|\b[xyz]=|transform")
 
 #: The transformations of the scopes around an item. Only places in the same frame
 #: can be compared.
 Frame = tuple[str, ...]
+
+
+def _group_end(text: str, start: int) -> int:
+    """The end of the group in braces or brackets at ``start``, or of an option."""
+    depth = 0
+    for place in re.compile(r"\\.|[{}\[\],]", re.DOTALL).finditer(text, start):
+        if place[0] in "{[":
+            depth += 1
+        elif place[0] in "}]":
+            depth -= 1
+            if depth <= 0:
+                return place.end() if depth == 0 else place.start()
+        elif place[0] == "," and depth == 0:
+            return place.start()
+    return len(text)
+
+
+def _split_styles(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """TikZ code without its definitions of styles, and these by name."""
+    rest, styles, end = "", [], 0
+    while match := _STYLE.search(text, end):
+        rest += text[end : match.start()]
+        start, end = match.end(), _group_end(text, match.end())
+        if "args" in (match["arguments"] or "") and text[end : end + 1] == "{":
+            # the first group is the pattern or the number of the arguments
+            start, end = end, _group_end(text, end)
+        styles.append(((match["name"] or match["old_name"]).strip(), text[start:end]))
+    return rest + text[end:], styles
 
 
 def opens_spy_scope(options: str, definitions: str = "") -> bool:
@@ -34,20 +60,20 @@ def opens_spy_scope(options: str, definitions: str = "") -> bool:
         options: The options of the scope, which can use and define styles.
         definitions: TikZ code or options that may define the styles it uses.
     """
-    styles: dict[str, str] = {}
-    for match in _STYLE.finditer(f"{options},{definitions}"):
-        name = (match["name"] or match["old_name"]).strip()
-        body = match["body"] or match["bare"] or match["old_body"] or ""
-        styles[name] = f"{styles.get(name, '')},{body}"
-    used = [_STYLE.sub("", options), "every scope"]
-    for text in used:  # grows by the styles that a style uses
-        if _SPY_OPTION.search(text):
-            return True
-        for option in text.split(","):
-            used.append(styles.pop(option.partition("=")[0].strip(), ""))
-            if not used[-1]:
-                used.pop()
-    return False
+    used, styles = _split_styles(options)
+    styles += _split_styles(definitions)[1]
+    used += ",every scope"
+    while not _SPY_OPTION.search(used):
+        found = [
+            style
+            for style in styles
+            if re.search(rf"(?:^|[,{{=/])\s*{re.escape(style[0])}\s*(?:$|[,}}=])", used)
+        ]
+        if not found:
+            return False
+        styles = [style for style in styles if style not in found]
+        used = ",".join([used, *(body for _, body in found)])
+    return True
 
 
 def _inner_frame(item: Any, frame: Frame) -> Frame:

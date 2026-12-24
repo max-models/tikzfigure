@@ -3,6 +3,7 @@
 import pytest
 
 from tikzfigure import TikzFigure
+from tikzfigure.core.spy_targets import opens_spy_scope
 from tikzfigure.tests.test_grid_objects import KINDS, figure
 from tikzfigure.tests.test_mixed_grid import pdflatex
 from tikzfigure.tests.test_spy_layers import SPY, drawn
@@ -201,6 +202,31 @@ def test_only_a_spy_style_in_use_makes_one_piece(where, used) -> None:
     fig.add_node(0, 0, content="O", layer=1)
     code = fig.generate_tikz()
     assert ("{subfigures with spies}" in code) == used
+
+
+@pytest.mark.parametrize(
+    ("options", "definitions", "expected"),
+    [
+        ("zoom=1", "zoom/.style 2 args={spy using outlines={#1}{#2}}", True),
+        ("zoom=1", "zoom/.style args={#1 and #2}{spy using outlines}", True),
+        ("zoom", "zoom/.style n args={1}{red}, spy using outlines", False),
+        ("zoom", "zoom/.style={spy using outlines={a={b={c={d={e}}}}}}", True),
+        ("style={zoom}", "zoom/.style={spy scope}", True),
+        ("style=zoom", "/tikz/zoom/.style=spy scope", True),
+        ("zoom", "zoom/.append style={spy scope}, zoom/.append style=red", True),
+        ("zoom", "zoom/.style={far}, far/.style={zoom}", False),
+        ("zoom", r"\tikzstyle{zoom}=[red, spy using outlines={circle}]", True),
+        ("my zoom, zoomed", "zoom/.style={spy scope}", False),
+        ("zoom/.style={spy scope}, red", "", False),
+        ("zoom/.style={spy scope}, zoom", "", True),
+        ("zoom", "zoom/.style={spy scope", True),
+        ("zoom", "zoom/.style=", False),
+        ("zoom", "zoom/.style={far}, far/.style={text=\\}}, spy scope", False),
+        ("", "", False),
+    ],
+)
+def test_the_options_that_open_a_spy_scope(options, definitions, expected) -> None:
+    assert opens_spy_scope(options, definitions) == expected
 
 
 def test_every_scope_can_be_a_spy_scope() -> None:
