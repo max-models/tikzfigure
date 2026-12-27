@@ -8,8 +8,8 @@ name: Docs
 on:
   push:
     branches: ["main", "devel"]
+  # any base: a stacked pull request targets the branch below it
   pull_request:
-    branches: ["main", "devel"]
   workflow_dispatch:
 
 permissions:
@@ -32,3 +32,20 @@ jobs:
         tutorials/tutorial-01-getting-started/index.html
         tutorials/tutorial-26-gantt/index.html
         api/tikzfigure/index.html
+
+  # The one check that a PR into devel requires: it fails unless every job above passed.
+  docs-ok:
+    if: always()
+    needs: [docs]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check that every job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          MAY_SKIP: ""
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e --arg skip "$MAY_SKIP" 'all(to_entries[];
+            .value.result == "success"
+            or (.value.result == "skipped" and (.key | IN($skip | split(" ")[]))))' > /dev/null
