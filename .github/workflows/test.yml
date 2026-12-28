@@ -7,13 +7,30 @@ on:
       - devel
   # any base: a stacked pull request targets the branch below it
   pull_request:
+  schedule:
+    - cron: "18 0 * * *" # all tests of devel; does nothing if devel did not change
+  workflow_dispatch: # all tests, on any branch
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  # "none" for a commit that already passed a nightly run
+  plan:
+    if: github.event_name == 'schedule'
+    permissions:
+      actions: read
+      contents: read
+    uses: max-models/template-python/.github/workflows/shared_plan.yml@devel
+
   test-code:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.level != 'none' }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/max-models/tikzpics/texlive-quarto:latest
@@ -86,12 +103,20 @@ jobs:
   # image. This job covers the supported Python versions and platforms
   # instead, skipping the tests that need a local pdflatex.
   test-matrix:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.level != 'none' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+      # A pull request into devel and a push to devel run one Python on each platform, the oldest or
+      # the newest; the nightly run, and everything that targets main, runs every combination.
+      matrix: >-
+        ${{ fromJSON(contains(fromJSON('["pull_request", "push"]'), github.event_name) && (github.base_ref || github.ref_name) != 'main'
+        && '{"include": [
+        {"os": "ubuntu-latest", "python-version": "3.10"},
+        {"os": "macos-latest", "python-version": "3.13"},
+        {"os": "windows-latest", "python-version": "3.13"}]}'
+        || '{"os": ["ubuntu-latest", "macos-latest", "windows-latest"], "python-version": ["3.10", "3.11", "3.12", "3.13"]}') }}
 
     steps:
       - name: Checkout code
@@ -114,6 +139,8 @@ jobs:
           CI: true
 
   test-build:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.level != 'none' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -136,16 +163,28 @@ jobs:
   # The one check that a PR into devel requires: it fails unless every job above passed.
   tests-ok:
     if: always()
-    needs: [test-code, test-matrix, test-build]
+    needs: [plan, test-code, test-matrix, test-build]
     runs-on: ubuntu-latest
     permissions: {}
     steps:
       - name: Check that every job passed
         env:
           RESULTS: ${{ toJSON(needs) }}
-          MAY_SKIP: ""
+          # only a nightly run has a plan, and one without new commits skips the tests
+          MAY_SKIP: plan ${{ needs.plan.outputs.level == 'none' && 'test-code test-matrix test-build' || '' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e --arg skip "$MAY_SKIP" 'all(to_entries[];
             .value.result == "success"
             or (.value.result == "skipped" and (.key | IN($skip | split(" ")[]))))' > /dev/null
+
+  # An issue when the nightly tests of devel fail, closed when they pass again.
+  report:
+    if: always() && contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && needs.plan.outputs.level != 'none'
+    needs: [plan, test-code, test-matrix, test-build]
+    permissions:
+      actions: read
+      issues: write
+    uses: max-models/template-python/.github/workflows/shared_failure_issue.yml@devel
+    with:
+      results: ${{ toJSON(needs) }}
