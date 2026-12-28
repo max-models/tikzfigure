@@ -64,8 +64,7 @@ jobs:
       - name: Run tests
         run: |
           source env/bin/activate
-          coverage run -m pytest . -v -m "not network"
-          coverage report
+          pytest . -n 4 --dist worksteal --durations 10 -m "not network" --cov --cov-report=term
         env:
           CI: true
 

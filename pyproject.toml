@@ -53,6 +53,8 @@ optional-dependencies.docs = [
 optional-dependencies.test = [
   "coverage",
   "pytest",
+  "pytest-cov",
+  "pytest-xdist",
 ]
 urls."Source" = "https://github.com/max-models/tikzfigure"
 
