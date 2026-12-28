@@ -80,7 +80,6 @@ def test_node_of_a_segment() -> None:
         (["{a},b", "(a),b"], "{{a},b},{(a),b}"),
         (["", " a "], "{},a"),
     ],
-    ids=str,
 )
 def test_values(values, text: str) -> None:
     code = path_with(foreach={"x": values})
