@@ -2,14 +2,17 @@ name: Docs
 
 # The Astro + Starlight site in docs/: hand-written pages, the executed notebooks and the API
 # reference. Built on every push and pull request with the shared workflow of
-# max-models/maxpages; deployed to GitHub Pages from devel. The notebooks compile their
-# figures with pdflatex, hence the TeX Live packages.
+# max-models/maxpages; deployed to GitHub Pages from devel. A pull request into devel and the
+# push to devel run only the notebooks that changed; the nightly run runs all of them. The
+# notebooks compile their figures with pdflatex, hence the TeX Live packages.
 
 on:
   push:
     branches: ["main", "devel"]
   # any base: a stacked pull request targets the branch below it
   pull_request:
+  schedule:
+    - cron: "37 1 * * *"
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,7 @@ jobs:
   docs:
     uses: max-models/maxpages/.github/workflows/docs.yml@v0
     with:
+      nightly: true
       apt-packages: texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-pictures texlive-science texlive-fonts-recommended
       smoke-paths: |
         installation/index.html
